@@ -14,11 +14,9 @@ const SIDEBAR_ITEMS = [
 
 export default function RootLayout() {
   return (
-    <Stack>
-      <Stack.Screen options={{ headerShown: false, gestureEnabled: false }}>
+    <Stack screenOptions={{ headerShown: false, gestureEnabled: false }}>
         {() => <AppLayout />}
-      </Stack.Screen>
-    </Stack>
+      </Stack>
   );
 }
 
