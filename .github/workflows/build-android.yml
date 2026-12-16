@@ -38,11 +38,11 @@ jobs:
       - name: Prebuild Android project
         run: CI=1 npx expo prebuild --platform android
 
-      - name: Assemble debug APK
-        run: cd android && ./gradlew assembleDebug
+      - name: Assemble release APK
+        run: cd android && ./gradlew assembleRelease
 
-      - name: Upload debug APK artifact
+      - name: Upload release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: disha-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: disha-release-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
