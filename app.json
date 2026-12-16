@@ -26,8 +26,7 @@
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
-      "expo-router",
-      "react-native-reanimated/plugin"
+      "expo-router"
     ],
     "experiments": {
       "typedRoutes": true
