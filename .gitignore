@@ -1,0 +1,20 @@
+# Expo / React Native
+node_modules/
+.expo/
+android/
+ios/
+dist/
+*.log
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+
+# Build artifacts
+*.apk
+*.aab
+*.ipa
+.expo-shared/
