@@ -11,12 +11,13 @@ export type SidebarItem = {
   key: string;
   label: string;
   icon: React.ReactNode;
+  route?: string;
 };
 
 export type SidebarProps = {
   items: SidebarItem[];
   activeKey: string;
-  onItemPress: (key: string) => void;
+  onItemPress: (route: string) => void;
   userName?: string;
   className?: string;
 };
@@ -51,7 +52,11 @@ export function Sidebar({ items, activeKey, onItemPress, userName, className }: 
               key={item.key}
               style={[styles.navItem, isActive && styles.navItemActive]}
               activeOpacity={0.85}
-              onPress={() => onItemPress(item.key)}
+              onPress={() => {
+                if (item.route) {
+                  onItemPress(item.route);
+                }
+              }}
             >
               <View style={[styles.iconWrap, isActive && styles.iconWrapActive]}>{item.icon}</View>
               <Text style={[styles.navLabel, isActive && styles.navLabelActive]}>

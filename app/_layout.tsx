@@ -1,15 +1,15 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, Platform } from 'react-native';
-import { Stack, Slot } from 'expo-router';
+import { Stack, Slot, useRouter } from 'expo-router';
 import { Sidebar, SIDEBAR_WIDTH } from '../src/components/Sidebar';
-import { colors, spacing, borderRadius, typography, shadowMd } from '../src/theme/tokens';
+import { colors, spacing, borderRadius, typography } from '../src/theme/tokens';
 
 const SIDEBAR_ITEMS = [
-  { key: 'home', label: 'Home', icon: <Text>🏠</Text> },
-  { key: 'tests', label: 'Mock Tests', icon: <Text>📝</Text> },
-  { key: 'library', label: 'Library', icon: <Text>📚</Text> },
-  { key: 'results', label: 'Results', icon: <Text>📊</Text> },
-  { key: 'notes', label: 'Notes', icon: <Text>📄</Text> },
+  { key: 'home', label: 'Home', icon: <Text>🏠</Text>, route: '/' },
+  { key: 'tests', label: 'Mock Tests', icon: <Text>📝</Text>, route: '/(tabs)/tests' },
+  { key: 'library', label: 'Library', icon: <Text>📚</Text>, route: '/(tabs)/library' },
+  { key: 'results', label: 'Results', icon: <Text>📊</Text>, route: '/(tabs)/results' },
+  { key: 'notes', label: 'Notes', icon: <Text>📄</Text>, route: '/(tabs)/notes' },
 ];
 
 export default function RootLayout() {
@@ -23,9 +23,20 @@ export default function RootLayout() {
 }
 
 export function AppLayout() {
+  const router = useRouter();
+
+  const handleItemPress = (route: string) => {
+    router.replace(route);
+  };
+
   return (
     <View style={styles.container}>
-      <Sidebar items={SIDEBAR_ITEMS} activeKey="home" userName="Arjun" />
+      <Sidebar
+        items={SIDEBAR_ITEMS}
+        activeKey="home"
+        userName="Arjun"
+        onItemPress={handleItemPress}
+      />
 
       <View style={styles.content}>
         <View style={styles.topBar}>
