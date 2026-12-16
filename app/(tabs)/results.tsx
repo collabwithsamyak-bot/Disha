@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, FlatList, TouchableOpacity, StyleSheet } from 'react-native';
-import { colors, spacing, borderRadius, typography, shadowMd } from '../src/theme/tokens';
-import { PaperCard } from '../src/components/PaperCard';
+import { colors, spacing, borderRadius, typography, shadowMd } from '../../src/theme/tokens';
+import { PaperCard } from '../../src/components/PaperCard';
 
 export type Result = {
   id: string;

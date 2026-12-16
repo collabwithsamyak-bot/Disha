@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, FlatList, TouchableOpacity, StyleSheet, TextInput, Alert } from 'react-native';
-import { colors, spacing, borderRadius, typography, shadowMd } from '../src/theme/tokens';
-import { PaperCard, SketchButton } from '../src/components/PaperCard';
+import { colors, spacing, borderRadius, typography, shadowMd } from '../../src/theme/tokens';
+import { PaperCard, SketchButton } from '../../src/components/PaperCard';
 
 export type Note = {
   id: string;

@@ -1,8 +1,8 @@
 import React from 'react';
 import { View, Text, FlatList, TouchableOpacity, StyleSheet } from 'react-native';
-import { colors, spacing, borderRadius, typography, shadowMd, handDrawnSheet } from '../src/theme/tokens';
-import { PaperCard, SketchButton, SketchInput } from '../src/components/PaperCard';
-import { TapeSticker } from '../src/components/PaperCard';
+import { colors, spacing, borderRadius, typography, shadowMd, handDrawnSheet } from '../../src/theme/tokens';
+import { PaperCard, SketchButton, SketchInput } from '../../src/components/PaperCard';
+import { TapeSticker } from '../../src/components/PaperCard';
 import { useRouter } from 'expo-router';
 
 export type MockTest = {

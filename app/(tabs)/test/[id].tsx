@@ -1,7 +1,7 @@
 import React, { useState, useCallback } from 'react';
 import { View, Text, FlatList, TouchableOpacity, StyleSheet, Alert } from 'react-native';
-import { colors, spacing, borderRadius, typography, shadowMd } from '../src/theme/tokens';
-import { PaperCard, SketchButton } from '../src/components/PaperCard';
+import { colors, spacing, borderRadius, typography, shadowMd } from '../../../src/theme/tokens';
+import { PaperCard, SketchButton } from '../../../src/components/PaperCard';
 import { useRouter } from 'expo-router';
 
 export type Question = {

@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
-import { colors, spacing, borderRadius, typography, handDrawnSheet, shadowMd } from '../src/theme/tokens';
+import { colors, spacing, borderRadius, typography, handDrawnSheet, shadowMd } from '../../src/theme/tokens';
 
 export type FeatureCard = {
   title: string;
