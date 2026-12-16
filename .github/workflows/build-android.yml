@@ -35,9 +35,6 @@ jobs:
       - name: Install dependencies
         run: pnpm install --no-frozen-lockfile
 
-      - name: Fix Expo dependency versions
-        run: npx expo install --fix
-
       - name: Prebuild Android project
         run: CI=1 npx expo prebuild --platform android
 
