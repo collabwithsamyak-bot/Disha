@@ -1,0 +1,53 @@
+{
+  "analyzed_sources": [
+    "RPSC: RPSC RAS Prelims (6 December 2026) - baseline blueprint",
+    "RSSB: RSSB CET / Patwar / 3rd Grade Latest 2026 Question Papers - baseline blueprint",
+    "Rajasthan Cabinet Notification (29 December 2024): 7 Divisions and 41 Districts administrative reorganization",
+    "RPSC 2026 Revised RAS Prelims Syllabus baseline (note: live RPSC and RSSB portals were unreachable/timed out during collection)"
+  ],
+  "format_ratios": {
+    "one_liner_factual_pct": 32,
+    "multi_statement_pct": 28,
+    "match_the_following_pct": 18,
+    "assertion_reason_pct": 10,
+    "chronological_or_odd_one_out_pct": 12
+  },
+  "difficulty_distribution": {
+    "easy_pct": 25,
+    "medium_pct": 50,
+    "hard_pct": 25
+  },
+  "trap_styles": [
+    "Negative phrasing traps using असुमेलित युग्म, असत्य कथन, or सही नहीं है / NOT correctly matched",
+    "Administrative reorganization traps referencing abolished districts or provisional divisions Banswara, Pali, and Sikar instead of the notified 7 divisions and 41 districts",
+    "Numeric and percentage swapping across Economic Review 2025-26, Rajasthan Budget 2026-27, and Viksit Rajasthan@2047 targets",
+    "Partial-truth multi-statement traps where statement 1 is accurate and statement 2 swaps one district, river basin, article, or enactment year",
+    "Assertion-Reason (कथन A और कारण R) traps where both statements are individually true but R is not the correct explanation of A",
+    "Statutory precision traps on penalties, authorities, and provisions of the Rajasthan Public Examination (Measures for Prevention of Unfair Means in Recruitment) Act 2022",
+    "Policy-year and project-scope confusion across Modified PKC-ERCP, Rajasthan Renewable Energy Policy 2023, Rajasthan Mineral Policy 2024, and Rising Rajasthan Global Investment Summit",
+    "Close-proximity chronological traps requiring exact sequencing of medieval Rajasthan battles, peasant movements, integration stages, and constitutional amendments"
+  ],
+  "subject_weightage_pct": {
+    "bhugol": 20,
+    "itihas": 18,
+    "kala_sanskriti": 18,
+    "rajvyavastha": 16,
+    "arthvyavastha": 16,
+    "samanya_gyan": 12
+  },
+  "bilingual_and_omr_guidelines": {
+    "bilingual_required": true,
+    "fifth_option_e_compatible": true,
+    "notes": "Every item must maintain exact semantic parity between English and Hindi versions, with the English version authoritative for technical terms where ambiguous. Store strictly 4 content options (A-D) in optionsEn and optionsHi without embedding option E inside content option arrays; the mandatory 5th OMR option E (Question not attempted / अनुत्तरित प्रश्न, carrying 0 marks) is handled separately by RpscScoringEngine. Ensure stems explicitly avoid 'All of the above' collisions with option E semantics. Live official RPSC and RSSB portals were unreachable/timed out during lookup, so blueprint weights are grounded in the verified baseline exam signals and 2026 revised syllabus."
+  },
+  "restructure_rules": [
+    "Update all Rajasthan geography, polity, and economy references to the Dec 29, 2024 cabinet structure of 7 divisions (Jaipur, Jodhpur, Udaipur, Bikaner, Kota, Ajmer, Bharatpur) and 41 districts; eliminate outdated 50-district or 10-division facts except where historically contextualized",
+    "Exclude Sports and Yoga items from RAS Prelims-aligned sets and integrate statutory items from the Rajasthan Public Examination (Measures for Prevention of Unfair Means in Recruitment) Act 2022",
+    "Anchor current economic and policy items to Economic Review 2025-26, Rajasthan Budget 2026-27, Viksit Rajasthan@2047, Modified PKC-ERCP, Rajasthan Renewable Energy Policy 2023, Rajasthan Mineral Policy 2024, and Rising Rajasthan Global Investment Summit",
+    "Enforce the target question mix: 32 percent crisp factual PYQ-style one-liners, 28 percent multi-statement evaluations, 18 percent List-I vs List-II match-the-following, 10 percent assertion-reason, and 12 percent chronological ordering or odd-one-out",
+    "Keep distractors homogenous in grammatical length, tone, and unit precision to prevent test-wise elimination guessing",
+    "Label negative keywords clearly in both languages (असुमेलित / NOT correctly matched, असत्य / incorrect) and calibrate overall set difficulty to 25 percent easy, 50 percent medium, and 25 percent hard"
+  ],
+  "generated_at_utc": "2026-12-24T12:57:43Z",
+  "lookback_months": 6
+}

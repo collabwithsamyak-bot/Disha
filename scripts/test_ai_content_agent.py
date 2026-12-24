@@ -234,9 +234,285 @@ class TestAiContentAgent(unittest.TestCase):
             inbox = root / "inbox"
             inbox.mkdir()
             (inbox / "rpsc_2026_note.md").write_text("RAS Prelims 2026 statement focus", encoding="utf-8")
-            signals = agent.fetch_exam_signals(sources, inbox)
+            signals, discovered = agent.fetch_exam_signals(sources, inbox)
             self.assertIn("41 districts", signals)
             self.assertIn("RAS Prelims 2026 statement focus", signals)
+            self.assertIn("inbox:rpsc_2026_note.md", discovered)
+
+    def test_discover_recent_pdf_links_filters_2026_papers(self) -> None:
+        sample_html = """
+        <html><body>
+          <a href="/Content/QuestionPaper/RAS_Pre_06_Dec_2026.pdf">RAS Prelims Exam 2026 Paper</a>
+          <a href="https://rssb.rajasthan.gov.in/storage/CET_2026_Shift1.pdf">RSSB CET 2026 Question Paper</a>
+          <a href="/old/archive_2014_notice.pdf">General Office Circular 2014</a>
+          <a href="/Content/QuestionPaper/RAS_Pre_06_Dec_2026.pdf">Duplicate Link</a>
+        </body></html>
+        """
+        links = agent.discover_recent_pdf_links(
+            "https://rpsc.rajasthan.gov.in/questionpapers",
+            sample_html,
+            lookback_months=6,
+        )
+        urls = [u for u, _ in links]
+        self.assertEqual(len(urls), 2)
+        self.assertIn("https://rpsc.rajasthan.gov.in/Content/QuestionPaper/RAS_Pre_06_Dec_2026.pdf", urls)
+        self.assertIn("https://rssb.rajasthan.gov.in/storage/CET_2026_Shift1.pdf", urls)
+
+    def test_backfill_checkpoint_store_atomic_resume_and_invalidation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cp_path = Path(tmp) / "work" / "backfill_checkpoint.json"
+            store = agent.BackfillCheckpointStore(cp_path)
+            st = store.get_pack_state("raj-bhugol-v1", "sha-v1")
+            st["audited_ids"] = ["q-1", "q-2"]
+            st["fixed_count"] = 1
+            store.save()
+            self.assertTrue(cp_path.exists())
+
+            # Reload from disk and resume cleanly
+            reloaded = agent.BackfillCheckpointStore(cp_path)
+            st2 = reloaded.get_pack_state("raj-bhugol-v1", "sha-v1")
+            self.assertEqual(st2["audited_ids"], ["q-1", "q-2"])
+            self.assertEqual(st2["fixed_count"], 1)
+
+            # New pack SHA-256 invalidates stale checkpoint state
+            st_reset = reloaded.get_pack_state("raj-bhugol-v1", "sha-v2")
+            self.assertEqual(st_reset["audited_ids"], [])
+            self.assertEqual(st_reset["fixed_count"], 0)
+
+            # Clearing pack removes it from persisted store
+            reloaded.save()
+            reloaded.clear_pack("raj-bhugol-v1")
+            reloaded2 = agent.BackfillCheckpointStore(cp_path)
+            self.assertNotIn("raj-bhugol-v1", reloaded2.data["packs"])
+
+    def test_apply_audit_reviews_strictly_preserves_room_identity(self) -> None:
+        orig_q = {
+            "id": "q-raj-orig-42",
+            "examId": "rpsc-ras",
+            "subjectId": "raj-geography",
+            "chapterId": "ch-rivers-lakes",
+            "topic": "Lakes of Rajasthan",
+            "stemEn": "Which is the largest saline lake in Rajasthan?",
+            "stemHi": "राजस्थान की सबसे बड़ी खारे पानी की झील कौनसी है?",
+            "optionsEn": ["Pichola", "Sambhar", "Nakki", "Pushkar"],
+            "optionsHi": ["पिछोला", "सांभर", "नक्की", "पुष्कर"],
+            "correctIndex": 1,
+            "explanationEn": "Sambhar Lake.",
+            "explanationHi": "सांभर झील।",
+            "difficulty": "EASY",
+            "isPyq": True,
+            "pyqLabel": "RAS 2021",
+            "approvalStatus": "APPROVED",
+            "packId": "raj-bhugol-v1",
+            "contentHash": agent.compute_content_hash("rpsc-ras", "Which is the largest saline lake in Rajasthan?"),
+        }
+        questions = [dict(orig_q)]
+        global_hashes = {orig_q["contentHash"]}
+        stats = agent.PackRunStats(
+            pack_id="raj-bhugol-v1",
+            old_version=1,
+            new_version=1,
+            questions_before=1,
+            questions_after=1,
+            notes_before=0,
+            notes_after=0,
+            flashcards_before=0,
+            flashcards_after=0,
+        )
+        # Mock Gemini trying to alter id/subjectId/chapterId/examId while upgrading pattern
+        reviews = [
+            {
+                "id": "q-raj-orig-42",
+                "action": "upgrade_pattern",
+                "reason": "Upgraded to RPSC multi-statement format with rich bilingual व्याख्या",
+                "examId": "rssb-cet",
+                "subjectId": "polity",
+                "chapterId": "ch-state-polity",
+                "stemEn": "Consider the following statements regarding Sambhar Lake:\n1. It is India's largest inland saltwater lake.\n2. It was designated a Ramsar site in 1990.\nWhich of the above statements is/are correct?",
+                "stemHi": "सांभर झील के संबंध में निम्नलिखित कथनों पर विचार कीजिए:\n1. यह भारत की सबसे बड़ी अंतर्देशीय खारे पानी की झील है।\n2. इसे 1990 में रामसर स्थल घोषित किया गया था।\nउपर्युक्त में से कौनसा/से कथन सही है/हैं?",
+                "optionsEn": ["Only 1", "Only 2", "Both 1 and 2", "Neither 1 nor 2"],
+                "optionsHi": ["केवल 1", "केवल 2", "1 और 2 दोनों", "न तो 1 और न ही 2"],
+                "correctIndex": 2,
+                "explanationEn": "Sambhar Lake is India's largest inland saline wetland and has been a Ramsar site since March 1990.",
+                "explanationHi": "सांभर झील भारत की सबसे बड़ी अंतर्देशीय खारे पानी की झील है तथा इसे मार्च 1990 में रामसर आर्द्रभूमि घोषित किया गया था।",
+                "difficulty": "MEDIUM",
+            }
+        ]
+        updated = agent.apply_audit_reviews("raj-bhugol-v1", questions, reviews, global_hashes, stats)
+        self.assertIn("q-raj-orig-42", updated)
+        q_after = questions[0]
+        # Identity fields strictly preserved for Room DB bookmarks & attempts
+        self.assertEqual(q_after["id"], "q-raj-orig-42")
+        self.assertEqual(q_after["examId"], "rpsc-ras")
+        self.assertEqual(q_after["subjectId"], "raj-geography")
+        self.assertEqual(q_after["chapterId"], "ch-rivers-lakes")
+        self.assertEqual(q_after["packId"], "raj-bhugol-v1")
+        # Content upgraded and re-hashed cleanly
+        self.assertEqual(q_after["correctIndex"], 2)
+        self.assertEqual(q_after["difficulty"], "MEDIUM")
+        self.assertNotEqual(q_after["contentHash"], orig_q["contentHash"])
+        self.assertEqual(stats.upgraded_pattern, 1)
+        self.assertEqual(stats.audited, 1)
+
+    def test_select_target_pack_ids_backfill_all_orders_all_9_packs(self) -> None:
+        all_packs = [
+            {"pack_id": "rssb-cet-patwar-pack-v1"},
+            {"pack_id": "raj-samanya-gyan-v1"},
+            {"pack_id": "raj-bhugol-v1"},
+            {"pack_id": "core-rajasthan-v1"},
+            {"pack_id": "raj-itihas-v1"},
+            {"pack_id": "raj-kala-sanskriti-v1"},
+            {"pack_id": "raj-rajvyavastha-v1"},
+            {"pack_id": "raj-arthvyavastha-v1"},
+            {"pack_id": "rpsc-ras-history-pack-v1"},
+        ]
+        selected = agent.select_target_pack_ids(
+            all_packs,
+            sources_path=Path("/nonexistent/sources.json"),
+            target_packs_arg="",
+            packs_per_run=2,
+            backfill_all=True,
+        )
+        self.assertEqual(len(selected), 9)
+        self.assertEqual(
+            selected[:6],
+            [
+                "raj-bhugol-v1",
+                "raj-arthvyavastha-v1",
+                "raj-rajvyavastha-v1",
+                "raj-itihas-v1",
+                "raj-kala-sanskriti-v1",
+                "raj-samanya-gyan-v1",
+            ],
+        )
+        self.assertEqual(
+            selected[6:],
+            ["core-rajasthan-v1", "rpsc-ras-history-pack-v1", "rssb-cet-patwar-pack-v1"],
+        )
+
+    def test_audit_question_batch_bisects_on_large_batch_error(self) -> None:
+        engine = agent.GeminiContentEngine(api_key="dummy-key", model="gemini-helium")
+        call_sizes: list[int] = []
+
+        def fake_once(pack_id, questions, pattern_profile, exam_signals, upgrade_quota, is_backfill):
+            call_sizes.append(len(questions))
+            if len(questions) > 15:
+                raise RuntimeError("Simulated JSON output truncation on large batch")
+            return {
+                "pattern_summary": "Bisected cleanly",
+                "reviews": [{"id": q["id"], "action": "keep", "reason": "ok"} for q in questions],
+            }
+
+        engine._audit_question_batch_once = fake_once  # type: ignore[method-assign]
+        qs = [{"id": f"q-{i}"} for i in range(30)]
+        res = engine.audit_question_batch("raj-bhugol-v1", qs, {}, "signals", upgrade_quota=10, is_backfill=True)
+        self.assertEqual(call_sizes, [30, 15, 15])
+        self.assertEqual(len(res["reviews"]), 30)
+
+    def test_extract_interaction_text_supports_outputs_and_steps(self) -> None:
+        outputs_resp = {
+            "status": "completed",
+            "outputs": [
+                {"type": "thought", "summary": "thinking"},
+                {"type": "text", "text": '{"ok": true}'},
+            ],
+        }
+        self.assertEqual(agent._extract_interaction_text(outputs_resp), '{"ok": true}')
+
+        steps_resp = {
+            "status": "completed",
+            "steps": [
+                {"type": "tool_call", "name": "google_search"},
+                {"type": "model_output", "content": [{"type": "text", "text": "Hello "}, {"type": "text", "text": "Disha"}]},
+            ],
+        }
+        self.assertEqual(agent._extract_interaction_text(steps_resp), "Hello Disha")
+
+    def test_study_recent_papers_writes_pattern_profile(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sources = root / "sources.json"
+            sources.write_text(
+                json.dumps(
+                    {
+                        "lookback_months": 6,
+                        "baseline_2026_signals": ["41 districts & 7 divisions"],
+                        "anchor_papers": [
+                            {"board": "RPSC", "name": "RAS Prelims 2026", "search_query": "RPSC RAS Prelims 2026 pattern"}
+                        ],
+                        "exam_boards": [],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            inbox = root / "inbox"
+            inbox.mkdir()
+            (inbox / "ras_2026.txt").write_text("Statement questions 32%, Match 20%", encoding="utf-8")
+            profile_out = root / "pattern_profile.json"
+
+            engine = agent.GeminiContentEngine(api_key="dummy-key")
+            engine.research_recent_exam_patterns_with_search = lambda queries, lookback_months=6: "Grounded 2026 summary"  # type: ignore[method-assign]
+            engine.extract_pattern_profile = lambda signals_text, discovered_sources, lookback_months=6: {  # type: ignore[method-assign]
+                "analyzed_sources": discovered_sources,
+                "format_ratios": {
+                    "one_liner_factual_pct": 33,
+                    "multi_statement_pct": 32,
+                    "match_the_following_pct": 20,
+                    "assertion_reason_pct": 10,
+                    "chronological_or_odd_one_out_pct": 5,
+                },
+                "difficulty_distribution": {"easy_pct": 25, "medium_pct": 50, "hard_pct": 25},
+                "trap_styles": ["41 districts boundaries"],
+                "subject_weightage_pct": {
+                    "bhugol": 22,
+                    "itihas": 18,
+                    "kala_sanskriti": 20,
+                    "rajvyavastha": 15,
+                    "arthvyavastha": 15,
+                    "samanya_gyan": 10,
+                },
+                "bilingual_and_omr_guidelines": {
+                    "bilingual_required": True,
+                    "fifth_option_e_compatible": True,
+                    "notes": "4 substantive options",
+                },
+                "restructure_rules": ["Keep crisp PYQs concise"],
+            }
+
+            profile, signals = agent.study_recent_papers(
+                engine=engine,
+                sources_path=sources,
+                inbox_dir=inbox,
+                papers_work_dir=root / "work" / "papers",
+                profile_output_path=profile_out,
+            )
+            self.assertTrue(profile_out.exists())
+            saved = json.loads(profile_out.read_text(encoding="utf-8"))
+            self.assertEqual(saved["format_ratios"]["multi_statement_pct"], 32)
+            self.assertEqual(saved["lookback_months"], 6)
+            self.assertIn("Grounded 2026 summary", signals)
+            self.assertIn("inbox:ras_2026.txt", profile["analyzed_sources"])
+
+    def test_structured_json_fallback_model_order(self) -> None:
+        engine = agent.GeminiContentEngine(api_key="dummy-key", model="gemini-helium")
+        tried_models: list[str] = []
+
+        def fake_raw(model, prompt, system_instruction=None, response_format=None, tools=None):
+            tried_models.append(model)
+            if len(tried_models) < 3:
+                raise RuntimeError("HTTP 503 temporary spike")
+            return '{"ok": true}'
+
+        engine._raw_interaction = fake_raw  # type: ignore[method-assign]
+        orig_sleep = agent.time.sleep
+        agent.time.sleep = lambda _s: None
+        try:
+            res = engine._call_structured_json("sys", "prompt", {"type": "object"})
+        finally:
+            agent.time.sleep = orig_sleep
+
+        self.assertEqual(res, {"ok": True})
+        self.assertEqual(tried_models, ["gemini-helium", "gemini-helium", "gemini-3.5-flash-lite"])
 
 
 if __name__ == "__main__":

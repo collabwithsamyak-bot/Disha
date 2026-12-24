@@ -6,6 +6,26 @@ on:
     - cron: '30 16 * * 0'
   workflow_dispatch:
     inputs:
+      study_papers:
+        description: 'Phase 1: Study last-6-months RPSC/RSSB papers & refresh agent/pattern_profile.json'
+        required: false
+        default: true
+        type: boolean
+      backfill_all:
+        description: 'Phase 2: Run full resumable backfill audit across 100% of MCQs in target/all packs'
+        required: false
+        default: false
+        type: boolean
+      backfill_batch_size:
+        description: 'Questions per Gemini batch in backfill_all mode (50-100 recommended)'
+        required: false
+        default: '50'
+        type: string
+      max_batches_per_run:
+        description: 'Optional cap on Gemini batches per backfill run (0 = unlimited; resumes via checkpoint cache)'
+        required: false
+        default: '0'
+        type: string
       auto_publish:
         description: 'Auto-publish validated packs to Cloudflare Edge & Supabase (false = stage approved=false)'
         required: false
@@ -17,17 +37,17 @@ on:
         default: false
         type: boolean
       target_packs:
-        description: 'Pack IDs (comma-separated), "all", or blank for weekly 2-pack rotation'
+        description: 'Pack IDs (comma-separated), "all", or blank (all 9 in backfill_all; 2-pack weekly rotation otherwise)'
         required: false
         default: ''
         type: string
       audit_batch_size:
-        description: 'Questions to audit & upgrade per pack'
+        description: 'Questions to audit & upgrade per pack (weekly mode only)'
         required: false
         default: '20'
         type: string
       new_questions_per_pack:
-        description: 'New bilingual MCQs to generate per pack'
+        description: 'New bilingual MCQs to generate per pack (weekly mode only)'
         required: false
         default: '5'
         type: string
@@ -39,7 +59,7 @@ permissions:
 jobs:
   ai-content-agent:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 90
 
     steps:
       - name: Checkout repository
@@ -58,6 +78,15 @@ jobs:
       - name: Run AI Content Agent unit tests
         run: python3 -m unittest discover -s scripts -p "test_*.py" -v
 
+      - name: Restore backfill checkpoint cache
+        if: github.event_name == 'workflow_dispatch' && inputs.backfill_all
+        uses: actions/cache/restore@v4
+        with:
+          path: agent/work/backfill_checkpoint.json
+          key: disha-backfill-checkpoint-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            disha-backfill-checkpoint-
+
       - name: Run autonomous AI Rajasthan GK Content Agent
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -74,6 +103,18 @@ jobs:
             "--audit-batch-size" "${{ github.event_name == 'workflow_dispatch' && inputs.audit_batch_size || '20' }}"
             "--new-questions-per-pack" "${{ github.event_name == 'workflow_dispatch' && inputs.new_questions_per_pack || '5' }}"
           )
+          if [ "${{ github.event_name == 'workflow_dispatch' && !inputs.study_papers }}" = "true" ]; then
+            ARGS+=("--no-study-papers")
+          else
+            ARGS+=("--study-papers")
+          fi
+          if [ "${{ github.event_name == 'workflow_dispatch' && inputs.backfill_all }}" = "true" ]; then
+            ARGS+=(
+              "--backfill-all"
+              "--backfill-batch-size" "${{ inputs.backfill_batch_size || '50' }}"
+              "--max-batches-per-run" "${{ inputs.max_batches_per_run || '0' }}"
+            )
+          fi
           if [ -n "${{ github.event_name == 'workflow_dispatch' && inputs.target_packs || '' }}" ]; then
             ARGS+=("--target-packs" "${{ inputs.target_packs }}")
           fi
@@ -81,3 +122,10 @@ jobs:
             ARGS+=("--dry-run")
           fi
           python3 scripts/ai_content_agent.py "${ARGS[@]}"
+
+      - name: Save backfill checkpoint cache
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.backfill_all && hashFiles('agent/work/backfill_checkpoint.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: agent/work/backfill_checkpoint.json
+          key: disha-backfill-checkpoint-${{ github.run_id }}-${{ github.run_attempt }}
