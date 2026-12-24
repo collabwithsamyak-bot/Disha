@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Monochrome outer compass ring (26.5dp radius, generous safe-zone margin) -->
+    <path
+        android:pathData="M54,27.5 A26.5,26.5 0 1,1 53.99,27.5 Z"
+        android:strokeWidth="2.5"
+        android:strokeColor="#FFFFFFFF" />
+
+    <!-- Cardinal compass ticks -->
+    <path
+        android:pathData="M54,24.2 L54,30.0 M54,78.0 L54,83.8 M24.2,54 L30.0,54 M78.0,54 L83.8,54"
+        android:strokeWidth="2.5"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round" />
+
+    <!-- Solid Upper-Right (NE) directional arrowhead with negative-space pivot cutout -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M47.2,47.2 L69.9,38.1 L60.8,60.8 Z M54,51.5 A2.5,2.5 0 1,0 54,56.5 A2.5,2.5 0 1,0 54,51.5 Z" />
+
+    <!-- Clean outlined Lower-Left (SW) anchor half -->
+    <path
+        android:pathData="M48.5,48.5 L39.2,68.8 L59.5,59.5 Z"
+        android:strokeWidth="2.4"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineJoin="round" />
+</vector>
