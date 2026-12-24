@@ -172,6 +172,17 @@ class DishaViewModel(
         }
     }
 
+    fun applyOnboardingGoal(examId: String, dailyQuestionTarget: Int) {
+        viewModelScope.launch {
+            repository.updatePreferences {
+                it.copy(
+                    selectedExamId = examId,
+                    dailyQuestionTarget = dailyQuestionTarget.coerceIn(5, 150),
+                )
+            }
+        }
+    }
+
     fun setNoteFontSize(sp: Float) {
         viewModelScope.launch {
             repository.updatePreferences { it.copy(noteFontSizeSp = sp.coerceIn(13f, 22f)) }
@@ -192,12 +203,57 @@ class DishaViewModel(
         }
     }
 
+    private val _authInProgress = MutableStateFlow(false)
+    val authInProgress: StateFlow<Boolean> = _authInProgress.asStateFlow()
+
+    private val _authError = MutableStateFlow<String?>(null)
+    val authError: StateFlow<String?> = _authError.asStateFlow()
+
+    fun clearAuthError() {
+        _authError.value = null
+    }
+
     fun googleOAuthUrl(): String? = repository.buildGoogleOAuthUrl()
 
     fun signIn(email: String, password: String, displayName: String) {
         viewModelScope.launch {
+            _authInProgress.value = true
+            _authError.value = null
             val res = repository.signIn(email, password, displayName)
-            _statusBanner.value = res.message
+            _authInProgress.value = false
+            if (res.success) {
+                _statusBanner.value = res.message
+            } else {
+                _authError.value = res.message
+            }
+        }
+    }
+
+    fun signUp(email: String, password: String, displayName: String) {
+        viewModelScope.launch {
+            _authInProgress.value = true
+            _authError.value = null
+            val res = repository.signUp(email, password, displayName)
+            _authInProgress.value = false
+            if (res.success) {
+                _statusBanner.value = res.message
+            } else {
+                _authError.value = res.message
+            }
+        }
+    }
+
+    fun completeOAuthCallback(callbackUri: String) {
+        viewModelScope.launch {
+            _authInProgress.value = true
+            _authError.value = null
+            val res = repository.completeOAuthCallback(callbackUri)
+            _authInProgress.value = false
+            if (res.success) {
+                _statusBanner.value = res.message
+            } else {
+                _authError.value = res.message
+            }
         }
     }
 
@@ -213,6 +269,11 @@ class DishaViewModel(
             repository.signOut()
             _statusBanner.value = "Signed out."
         }
+    }
+
+    fun grantAdFreeFocusPass() {
+        repository.adPolicyManager.grantAdFreeStudySession()
+        _statusBanner.value = "2-Hour Ad-Free Focus Pass unlocked! Enjoy distraction-free study."
     }
 
     fun toggleAdminEditorialRole(enabled: Boolean, staffEmail: String = "editor@disha.app") {

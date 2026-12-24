@@ -66,6 +66,7 @@ fun FlashcardsScreen(
     state: DishaAppUiState,
     onBack: () -> Unit,
     onReviewCard: (FlashcardModel, FlashcardRating) -> Unit,
+    onEnableNotifications: () -> Unit = {},
 ) {
     val colors = DishaTheme.colors
     val lang = state.preferences.language
@@ -80,6 +81,9 @@ fun FlashcardsScreen(
             title = activeDeckTitle!!,
             deck = activeDeckCards,
             lang = lang,
+            streakDays = state.preferences.currentStreakDays,
+            notificationsEnabled = state.preferences.notificationsEnabled,
+            onEnableNotifications = onEnableNotifications,
             onExit = {
                 activeDeckTitle = null
                 activeDeckCards = emptyList()
@@ -332,6 +336,9 @@ private fun FlashcardStudySessionView(
     title: String,
     deck: List<FlashcardModel>,
     lang: StudyLanguage,
+    streakDays: Int,
+    notificationsEnabled: Boolean,
+    onEnableNotifications: () -> Unit,
     onExit: () -> Unit,
     onReviewCard: (FlashcardModel, FlashcardRating) -> Unit,
 ) {
@@ -382,12 +389,18 @@ private fun FlashcardStudySessionView(
 
             if (deck.isEmpty() || completedSession) {
                 item {
-                    IllustratedEmptyState(
-                        title = "Session complete!",
-                        description = "Every card in this deck has been scheduled with SM-2 spaced-repetition intervals.",
-                        doodle = DoodleKind.COMPASS_PEN,
-                        actionLabel = "Back to Decks",
-                        onActionClick = onExit,
+                    com.disha.app.ui.designsystem.GotDoneCelebrationCard(
+                        headline = "Deck Mastered!",
+                        subtitle = "All ${deck.size} cards scheduled with SM-2 spaced repetition so facts lock into long-term memory.",
+                        scoreValue = "${deck.size}/${deck.size}",
+                        scoreLabel = "cards done",
+                        completionFraction = 1f,
+                        identityBadge = "Active Recall Master",
+                        streakDays = streakDays + 1,
+                        primaryActionLabel = "Back to Decks",
+                        onPrimaryAction = onExit,
+                        showPostWinReminderAsk = !notificationsEnabled,
+                        onEnableReminder = onEnableNotifications,
                     )
                 }
             } else {

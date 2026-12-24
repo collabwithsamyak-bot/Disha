@@ -18,6 +18,8 @@ import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -267,6 +269,279 @@ fun QuestionCard(
             style = DishaTheme.typography.questionStem,
             color = colors.inkPrimary,
         )
+    }
+}
+
+/**
+ * Structured, Looseleaf-styled bilingual व्याख्या (Explanation) card displayed after answering
+ * in Practice Mode and inside Mock Test Solutions/Review.
+ * Always renders a clear correct-answer highlight + Hindi & English explanation with Devanagari-safe spacing.
+ */
+@Composable
+fun ExplanationCard(
+    correctAnswerLabel: String,
+    explanationHi: String,
+    explanationEn: String,
+    isCorrect: Boolean?,
+    language: com.disha.app.domain.model.StudyLanguage,
+    modifier: Modifier = Modifier,
+    userAnswerLabel: String? = null,
+    topicTag: String? = null,
+    onAddToFlashcards: (() -> Unit)? = null,
+) {
+    val colors = DishaTheme.colors
+    val cardBg = when (isCorrect) {
+        true -> colors.tintMint
+        false -> colors.paperHighlight
+        null -> colors.paperParchment
+    }
+    val cardBorder = when (isCorrect) {
+        true -> colors.successGreen.copy(alpha = 0.65f)
+        false -> colors.coralPrimary.copy(alpha = 0.65f)
+        null -> colors.inkStrokeSubtle
+    }
+    val stripColor = when (isCorrect) {
+        true -> colors.successGreen
+        false -> colors.coralPrimary
+        null -> colors.blueInk
+    }
+
+    SketchCard(
+        modifier = modifier.fillMaxWidth(),
+        seed = (correctAnswerLabel + explanationHi.take(12)).hashCode(),
+        backgroundColor = cardBg,
+        borderColor = cardBorder,
+        accentStripColor = stripColor,
+        wobble = 0.7.dp,
+        elevated = false,
+        contentPadding = PaddingValues(16.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            InkBadge(
+                text = when (isCorrect) {
+                    true -> "सही उत्तर (+2.00) · व्याख्या"
+                    false -> "गलत उत्तर (-0.67) · व्याख्या"
+                    null -> "व्याख्या · Solution"
+                },
+                tone = when (isCorrect) {
+                    true -> InkBadgeTone.SUCCESS
+                    false -> InkBadgeTone.DANGER
+                    null -> InkBadgeTone.BLUE_INK
+                },
+            )
+            if (onAddToFlashcards != null) {
+                SketchButton(
+                    text = "+ Flashcard",
+                    variant = SketchButtonVariant.GHOST,
+                    onClick = onAddToFlashcards,
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Highlighted Correct Answer Block
+        Text(
+            text = "सही उत्तर · Correct Answer: $correctAnswerLabel",
+            style = DishaTheme.typography.label,
+            color = colors.successGreen,
+        )
+        if (isCorrect == false && !userAnswerLabel.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = "आपका उत्तर · Your Choice: $userAnswerLabel",
+                style = DishaTheme.typography.bodySmall,
+                color = colors.correctionRed,
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+        HandDrawnDivider(seed = correctAnswerLabel.hashCode(), color = colors.inkStrokeSubtle)
+        Spacer(modifier = Modifier.height(10.dp))
+
+        val showHindi = language != com.disha.app.domain.model.StudyLanguage.ENGLISH || explanationEn == explanationHi
+        val showEnglish = language != com.disha.app.domain.model.StudyLanguage.HINDI && explanationEn.trim() != explanationHi.trim()
+
+        if (showHindi) {
+            Text(
+                text = "व्याख्या (मुख्य परीक्षा तथ्य)",
+                style = DishaTheme.typography.marginNote,
+                color = colors.blueInk,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = explanationHi,
+                style = DishaTheme.typography.body,
+                color = colors.inkPrimary,
+            )
+        }
+
+        if (showHindi && showEnglish) {
+            Spacer(modifier = Modifier.height(10.dp))
+            HandDrawnDivider(seed = explanationEn.hashCode(), color = colors.inkStrokeSubtle)
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+
+        if (showEnglish) {
+            Text(
+                text = "Explanation (Key Exam Fact)",
+                style = DishaTheme.typography.marginNote,
+                color = colors.blueInk,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = explanationEn,
+                style = DishaTheme.typography.bodySmall,
+                color = colors.inkSecondary,
+            )
+        }
+
+        if (!topicTag.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(10.dp))
+            InkBadge(
+                text = "Topic: $topicTag",
+                tone = InkBadgeTone.NEUTRAL,
+            )
+        }
+    }
+}
+
+/**
+ * Peak-End Rule celebratory "Got Done" screen shown after completing a Practice Set,
+ * Flashcard Deck, or Mock Test — never drops users silently back to Home.
+ * Includes animated Goal-Gradient ring, subtle haptic feedback, identity-based habit badge,
+ * varied reward copy, and an optional "Ask After a Win" reminder prompt.
+ */
+@Composable
+fun GotDoneCelebrationCard(
+    headline: String,
+    subtitle: String,
+    scoreValue: String,
+    scoreLabel: String,
+    completionFraction: Float,
+    identityBadge: String,
+    streakDays: Int,
+    primaryActionLabel: String,
+    onPrimaryAction: () -> Unit,
+    modifier: Modifier = Modifier,
+    secondaryActionLabel: String? = null,
+    onSecondaryAction: (() -> Unit)? = null,
+    showPostWinReminderAsk: Boolean = false,
+    onEnableReminder: (() -> Unit)? = null,
+) {
+    val colors = DishaTheme.colors
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    var played by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (!played) {
+            played = true
+            runCatching {
+                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+            }
+        }
+    }
+
+    val animatedProgress by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (played) completionFraction.coerceIn(0.08f, 1f) else 0f,
+        animationSpec = androidx.compose.animation.core.tween(durationMillis = 650),
+        label = "celebration_ring",
+    )
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        EditorialDarkCard(seed = headline.hashCode()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                InkBadge(text = identityBadge, tone = InkBadgeTone.DARK_ON_CHARCOAL)
+                InkBadge(text = "${streakDays.coerceAtLeast(1)}d streak", tone = InkBadgeTone.SUCCESS)
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = headline,
+                        style = DishaTheme.typography.displayTitle,
+                        color = colors.onDarkAnchor,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = subtitle,
+                        style = DishaTheme.typography.bodySmall,
+                        color = colors.onDarkAnchorMuted,
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                SketchGoalRing(
+                    progress = animatedProgress,
+                    centerValue = scoreValue,
+                    centerSubtitle = scoreLabel,
+                    ringColor = colors.successGreen,
+                    trackColor = colors.darkAnchorStroke,
+                    textColor = colors.onDarkAnchor,
+                    subTextColor = colors.onDarkAnchorMuted,
+                    sizeDp = 90.dp,
+                )
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+            SketchButton(
+                text = primaryActionLabel,
+                variant = SketchButtonVariant.CORAL,
+                onClick = onPrimaryAction,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (!secondaryActionLabel.isNullOrBlank() && onSecondaryAction != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                SketchButton(
+                    text = secondaryActionLabel,
+                    variant = SketchButtonVariant.SECONDARY,
+                    onClick = onSecondaryAction,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+
+        // Ask After a Win: gentle opt-in reminder nudge only after a completed session
+        if (showPostWinReminderAsk && onEnableReminder != null) {
+            SketchCard(
+                seed = 777,
+                backgroundColor = colors.tintButter,
+                borderColor = colors.coralPrimary.copy(alpha = 0.45f),
+                contentPadding = PaddingValues(14.dp),
+            ) {
+                Text(
+                    text = "Protect your streak tomorrow",
+                    style = DishaTheme.typography.cardTitle,
+                    color = colors.inkPrimary,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Turn on one calm daily reminder so you never lose momentum on your Rajasthan GK goal.",
+                    style = DishaTheme.typography.bodySmall,
+                    color = colors.inkSecondary,
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                SketchButton(
+                    text = "Enable Daily Reminder",
+                    variant = SketchButtonVariant.PRIMARY,
+                    onClick = onEnableReminder,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
     }
 }
 

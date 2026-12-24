@@ -139,14 +139,16 @@ fun ProfileScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
+                                InkBadge(text = "Signed In · Cloud Sync Active", tone = InkBadgeTone.SUCCESS)
+                                Spacer(modifier = Modifier.height(6.dp))
                                 Text(
-                                    text = prefs.email.ifBlank { "Guest Study Account" },
+                                    text = prefs.email.ifBlank { prefs.displayName },
                                     style = DishaTheme.typography.cardTitle,
                                     color = colors.inkPrimary,
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "Your tests, bookmarks, and notes stay backed up automatically.",
+                                    text = "Your mock tests, bookmarks, and SM-2 flashcards stay synced automatically with Supabase.",
                                     style = DishaTheme.typography.bodySmall,
                                     color = colors.inkSecondary,
                                 )
@@ -159,7 +161,7 @@ fun ProfileScreen(
                         }
                     } else {
                         Text(
-                            text = "Sign in to back up your mock tests, bookmarks, and streaks across devices",
+                            text = "Sign in to sync your mock tests, bookmarks, and streaks across devices",
                             style = DishaTheme.typography.bodySmall,
                             color = colors.inkSecondary,
                         )
@@ -169,6 +171,7 @@ fun ProfileScreen(
                             onValueChange = { emailInput = it },
                             placeholder = "aspirant@example.com",
                             label = "Email",
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Email,
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         SketchTextField(
@@ -176,28 +179,18 @@ fun ProfileScreen(
                             onValueChange = { passwordInput = it },
                             placeholder = "Minimum 6 characters",
                             label = "Password",
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Password,
                         )
                         Spacer(modifier = Modifier.height(8.dp))
-                        Row(
+                        SketchButton(
+                            text = "Sign In",
+                            variant = SketchButtonVariant.CORAL,
+                            onClick = {
+                                onSignIn(emailInput, passwordInput, nameInput)
+                                passwordInput = ""
+                            },
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            SketchButton(
-                                text = "Sign In",
-                                variant = SketchButtonVariant.CORAL,
-                                onClick = {
-                                    onSignIn(emailInput, passwordInput, nameInput)
-                                    passwordInput = ""
-                                },
-                                modifier = Modifier.weight(1f),
-                            )
-                            SketchButton(
-                                text = "Continue as Guest",
-                                variant = SketchButtonVariant.SECONDARY,
-                                onClick = { onSignInAnonymously(nameInput) },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
+                        )
                         if (!googleOAuthUrl.isNullOrBlank()) {
                             Spacer(modifier = Modifier.height(8.dp))
                             SketchButton(

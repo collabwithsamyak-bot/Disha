@@ -163,6 +163,38 @@ def compute_sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+_PLACEHOLDER_EXPLANATIONS = {
+    "n/a",
+    "na",
+    "none",
+    "null",
+    "tbd",
+    "todo",
+    "-",
+    "--",
+    "...",
+    "see above",
+    "same as above",
+    "correct",
+    "answer",
+    "व्याख्या",
+    "उपर्युक्त",
+}
+
+
+def is_weak_explanation(text: Any) -> bool:
+    """Return True if an explanation is blank, placeholder, or single-word/too short."""
+    cleaned = str(text or "").strip()
+    if len(cleaned) < 12:
+        return True
+    normalized = cleaned.lower().rstrip(".।!:;")
+    if normalized in _PLACEHOLDER_EXPLANATIONS:
+        return True
+    if normalized.startswith("see above") or normalized.startswith("same as above"):
+        return True
+    return len([w for w in cleaned.split() if w.strip()]) < 3
+
+
 def compress_pack_payload(payload: dict[str, Any]) -> tuple[bytes, str, int]:
     """Deterministically GZIP-compress a DecodedContentPackPayload dict."""
     raw_json = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -242,8 +274,8 @@ def validate_and_normalize_question(
 
     exp_en = str(raw.get("explanationEn") or "").strip()
     exp_hi = str(raw.get("explanationHi") or "").strip()
-    if not exp_en or not exp_hi:
-        return None, "empty explanationEn or explanationHi"
+    if is_weak_explanation(exp_en) or is_weak_explanation(exp_hi):
+        return None, "missing, placeholder, or single-word explanationEn/explanationHi"
 
     difficulty = str(raw.get("difficulty") or "MEDIUM").strip().upper()
     if difficulty not in VALID_DIFFICULTIES:
@@ -1584,17 +1616,18 @@ def select_target_pack_ids(
 
 
 def pick_audit_batch(questions: list[dict[str, Any]], batch_size: int) -> list[dict[str, Any]]:
-    """Prioritize questions needing bilingual enrichment or shorter one-liners for weekly audit."""
+    """Prioritize questions missing व्याख्या, needing bilingual enrichment, or short one-liners."""
     if batch_size <= 0 or not questions:
         return []
     iso_week = dt.datetime.now(dt.timezone.utc).isocalendar().week
 
-    def priority_key(idx_q: tuple[int, dict[str, Any]]) -> tuple[int, int, int]:
+    def priority_key(idx_q: tuple[int, dict[str, Any]]) -> tuple[int, int, int, int]:
         idx, q = idx_q
+        weak_exp = 0 if (is_weak_explanation(q.get("explanationHi")) or is_weak_explanation(q.get("explanationEn"))) else 1
         needs_en = 0 if q.get("stemEn") == q.get("stemHi") else 1
-        short_exp = 0 if len(q.get("explanationHi", "")) < 180 else 1
+        short_exp = 0 if len(str(q.get("explanationHi") or "")) < 180 else 1
         rotated_pos = (idx + iso_week * 37) % len(questions)
-        return (needs_en, short_exp, rotated_pos)
+        return (weak_exp, needs_en, short_exp, rotated_pos)
 
     ranked = sorted(enumerate(questions), key=priority_key)
     return [q for _, q in ranked[:batch_size]]
@@ -1618,6 +1651,10 @@ def apply_audit_reviews(
             continue
         stats.audited += 1
         if action == "keep":
+            orig = questions[q_idx_by_id[qid]]
+            if is_weak_explanation(orig.get("explanationHi")) or is_weak_explanation(orig.get("explanationEn")):
+                stats.flagged_anomalies += 1
+                stats.anomaly_notes.append(f"[{pack_id}/{qid}] kept with missing/weak व्याख्या — requires backfill")
             continue
         if action == "flag_anomaly":
             stats.flagged_anomalies += 1

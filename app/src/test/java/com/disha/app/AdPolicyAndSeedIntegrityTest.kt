@@ -74,4 +74,59 @@ class AdPolicyAndSeedIntegrityTest {
             }
         }
     }
+
+    @Test
+    fun `native ads are well spaced on browse lists only and rewarded 2-hour pass pauses all browse ads`() {
+        val policy = AdPolicyManager()
+        val t0 = 1_700_000_000_000L
+
+        // Native ads never show at index 0 or back-to-back; only every 4 items on browse lists
+        assertFalse(policy.isNativeAdAllowed(AppSurface.PRACTICE, itemIndex = 0, nowMillis = t0))
+        assertFalse(policy.isNativeAdAllowed(AppSurface.PRACTICE, itemIndex = 1, nowMillis = t0))
+        assertTrue(policy.isNativeAdAllowed(AppSurface.PRACTICE, itemIndex = 4, nowMillis = t0))
+        assertFalse(policy.isNativeAdAllowed(AppSurface.PRACTICE, itemIndex = 5, nowMillis = t0))
+        assertTrue(policy.isNativeAdAllowed(AppSurface.TEST_LIST, itemIndex = 8, nowMillis = t0))
+
+        // Strictly zero native or rewarded ads inside active exams, quizzes, or notes
+        assertFalse(policy.isNativeAdAllowed(AppSurface.TEST_RUNNER, itemIndex = 4, nowMillis = t0))
+        assertFalse(policy.isNativeAdAllowed(AppSurface.PRACTICE_PLAYER, itemIndex = 4, nowMillis = t0))
+        assertFalse(policy.isNativeAdAllowed(AppSurface.NOTES, itemIndex = 4, nowMillis = t0))
+        assertFalse(policy.isRewardedAdAllowed(AppSurface.TEST_RUNNER))
+        assertFalse(policy.isRewardedAdAllowed(AppSurface.PRACTICE_PLAYER))
+        assertFalse(policy.isRewardedAdAllowed(AppSurface.NOTES))
+        assertTrue(policy.isRewardedAdAllowed(AppSurface.HOME))
+        assertTrue(policy.isRewardedAdAllowed(AppSurface.TEST_LIST))
+
+        // Unlocking 2-Hour Ad-Free Pass pauses banners and native ads immediately
+        policy.grantAdFreeStudySession(nowMillis = t0)
+        assertTrue(policy.isAdFreeActive(nowMillis = t0 + 60_000L))
+        assertFalse(policy.isBannerAllowed(AppSurface.HOME, nowMillis = t0 + 60_000L))
+        assertFalse(policy.isNativeAdAllowed(AppSurface.PRACTICE, itemIndex = 4, nowMillis = t0 + 60_000L))
+        assertEquals(119, policy.remainingAdFreeMinutes(nowMillis = t0 + 60_000L))
+
+        // Expires cleanly after 2 hours
+        val afterTwoHours = t0 + AdPolicyManager.AD_FREE_REWARD_DURATION_MILLIS + 1_000L
+        assertFalse(policy.isAdFreeActive(nowMillis = afterTwoHours))
+        assertTrue(policy.isBannerAllowed(AppSurface.HOME, nowMillis = afterTwoHours))
+    }
+
+    @Test
+    fun `every seed question has substantive bilingual explanation and weak placeholders are safely guarded`() {
+        assertTrue(SeedDataProvider.questions.all { it.hasSubstantiveExplanation() })
+
+        assertTrue(com.disha.app.domain.model.QuestionModel.isWeakExplanation(""))
+        assertTrue(com.disha.app.domain.model.QuestionModel.isWeakExplanation("See above"))
+        assertTrue(com.disha.app.domain.model.QuestionModel.isWeakExplanation("N/A"))
+        assertTrue(com.disha.app.domain.model.QuestionModel.isWeakExplanation("Correct"))
+        assertFalse(
+            com.disha.app.domain.model.QuestionModel.isWeakExplanation(
+                "महाराणा कुंभा ने सारंगपुर विजय के उपलक्ष्य में विजय स्तंभ का निर्माण करवाया।"
+            )
+        )
+
+        val broken = SeedDataProvider.questions.first().copy(explanationHi = "See above", explanationEn = "")
+        assertFalse(broken.hasSubstantiveExplanation())
+        assertFalse(com.disha.app.domain.model.QuestionModel.isWeakExplanation(broken.resolvedExplanationHi()))
+        assertFalse(com.disha.app.domain.model.QuestionModel.isWeakExplanation(broken.resolvedExplanationEn()))
+    }
 }

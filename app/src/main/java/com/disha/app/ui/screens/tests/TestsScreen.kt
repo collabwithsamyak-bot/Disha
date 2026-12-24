@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -23,12 +23,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.disha.app.data.ads.AdPolicyManager
 import com.disha.app.data.ads.AppSurface
 import com.disha.app.domain.model.MockTestCategory
 import com.disha.app.domain.model.MockTestModel
 import com.disha.app.domain.scoring.RpscScoringEngine
 import com.disha.app.ui.components.AdMobBannerBar
+import com.disha.app.ui.components.AdMobNativeFeedCard
+import com.disha.app.ui.components.RewardedFocusPassCard
 import com.disha.app.ui.designsystem.DishaTheme
 import com.disha.app.ui.designsystem.DoodleKind
 import com.disha.app.ui.designsystem.IllustratedEmptyState
@@ -49,10 +52,14 @@ fun TestsScreen(
     adPolicyManager: AdPolicyManager,
     onOpenTestInstructions: (String) -> Unit,
     onOpenAttemptResult: (String) -> Unit,
+    onUnlockAdFreePass: () -> Unit = {},
 ) {
     val colors = DishaTheme.colors
     val lang = state.preferences.language
     var selectedCategory by remember { mutableStateOf<MockTestCategory?>(null) }
+    val adFreeUntil by adPolicyManager.adFreeUntilMillis.collectAsStateWithLifecycle()
+    val nowMs = System.currentTimeMillis()
+    val isAdFree = adFreeUntil > nowMs
 
     val inProgressByTestId = state.inProgressTests.associateBy { it.testId }
     val latestAttemptByTestId = state.attempts.groupBy { it.testId }.mapValues { it.value.first() }
@@ -71,7 +78,7 @@ fun TestsScreen(
             item {
                 NotebookSectionHeader(
                     title = "Mock Tests & Real-Exam Simulator",
-                    annotation = "Zero ads inside exams · Auto-save enabled",
+                    annotation = "100% ad-free inside exams · Detailed bilingual व्याख्या in solutions",
                     underlineColor = colors.amberHighlight,
                 )
             }
@@ -109,22 +116,37 @@ fun TestsScreen(
                     )
                 }
             } else {
-                items(filteredTests, key = { it.id }) { test ->
-                    MockTestCatalogCard(
-                        test = test,
-                        title = test.localizedTitle(lang),
-                        hasResume = inProgressByTestId.containsKey(test.id),
-                        latestScoreLabel = latestAttemptByTestId[test.id]?.let { att ->
-                            "Last: ${RpscScoringEngine.formatScore(att.score)}/${RpscScoringEngine.formatScore(att.maxScore)}"
-                        },
-                        latestAttemptId = latestAttemptByTestId[test.id]?.attemptId,
-                        onStartOrResume = { onOpenTestInstructions(test.id) },
-                        onOpenResult = onOpenAttemptResult,
+                itemsIndexed(filteredTests, key = { _, t -> t.id }) { idx, test ->
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        MockTestCatalogCard(
+                            test = test,
+                            title = test.localizedTitle(lang),
+                            hasResume = inProgressByTestId.containsKey(test.id),
+                            latestScoreLabel = latestAttemptByTestId[test.id]?.let { att ->
+                                "Last: ${RpscScoringEngine.formatScore(att.score)}/${RpscScoringEngine.formatScore(att.maxScore)}"
+                            },
+                            latestAttemptId = latestAttemptByTestId[test.id]?.attemptId,
+                            onStartOrResume = { onOpenTestInstructions(test.id) },
+                            onOpenResult = onOpenAttemptResult,
+                        )
+                        if (!isAdFree && adPolicyManager.isNativeAdAllowed(AppSurface.TEST_LIST, idx + 1, nowMs)) {
+                            AdMobNativeFeedCard()
+                        }
+                    }
+                }
+            }
+
+            if (adPolicyManager.isRewardedAdAllowed(AppSurface.TEST_LIST)) {
+                item {
+                    RewardedFocusPassCard(
+                        isAdFreeActive = isAdFree,
+                        remainingMinutes = adPolicyManager.remainingAdFreeMinutes(nowMs),
+                        onRewardEarned = onUnlockAdFreePass,
                     )
                 }
             }
 
-            if (adPolicyManager.isBannerAllowed(AppSurface.TEST_LIST)) {
+            if (!isAdFree && adPolicyManager.isBannerAllowed(AppSurface.TEST_LIST, nowMs)) {
                 item {
                     AdMobBannerBar()
                 }

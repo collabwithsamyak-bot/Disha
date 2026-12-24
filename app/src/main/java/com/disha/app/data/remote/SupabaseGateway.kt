@@ -37,6 +37,8 @@ data class AuthSessionResult(
     val role: UserRole,
     val isAnonymous: Boolean,
     val message: String,
+    val accessToken: String = "",
+    val refreshToken: String = "",
 )
 
 @Serializable
@@ -46,8 +48,21 @@ private data class EmailPasswordRequest(
 )
 
 @Serializable
+private data class EmailSignUpRequest(
+    val email: String,
+    val password: String,
+    val data: Map<String, String> = emptyMap(),
+)
+
+@Serializable
+private data class RefreshTokenRequest(
+    @SerialName("refresh_token") val refreshToken: String,
+)
+
+@Serializable
 private data class SupabaseAuthResponse(
     @SerialName("access_token") val accessToken: String = "",
+    @SerialName("refresh_token") val refreshToken: String = "",
     val user: SupabaseUserDto? = null,
 )
 
@@ -129,8 +144,8 @@ private data class SupabasePackManifestRow(
 /**
  * Clean Ktor-based Supabase Auth + PostgREST gateway.
  * - Reads SUPABASE_URL and SUPABASE_ANON_KEY from BuildConfig (loaded from local.properties / CI secrets).
- * - Works seamlessly offline when credentials are omitted, falling back to local Room study profiles.
- * - Syncs profiles, test attempts, bookmarks, SM-2 flashcard states, and approved Cloudflare R2 pack manifests.
+ * - Supports Email Sign-In, Email Sign-Up, Google OAuth deep-link callback, and refresh-token session persistence.
+ * - Syncs profiles, test attempts, bookmarks, SM-2 flashcard states, and approved Cloudflare Edge pack manifests.
  */
 class SupabaseGateway(
     private val supabaseUrl: String = BuildConfig.SUPABASE_URL.trim().trimEnd('/'),
@@ -156,18 +171,55 @@ class SupabaseGateway(
     var activeAccessToken: String = ""
         private set
 
+    @Volatile
+    var activeRefreshToken: String = ""
+        private set
+
     val isSupabaseConfigured: Boolean
         get() = supabaseUrl.isNotBlank() && supabaseAnonKey.isNotBlank()
 
-    fun restoreSession(userId: String, accessToken: String = "") {
+    fun restoreSession(userId: String, accessToken: String = "", refreshToken: String = "") {
         activeUserId = userId
         activeAccessToken = accessToken
+        activeRefreshToken = refreshToken
     }
 
     fun buildGoogleOAuthUrl(redirectTo: String = "com.disha.app://auth-callback"): String? {
         if (!isSupabaseConfigured) return null
         val encoded = URLEncoder.encode(redirectTo, Charsets.UTF_8.name())
         return "$supabaseUrl/auth/v1/authorize?provider=google&redirect_to=$encoded"
+    }
+
+    private fun extractUserResult(
+        user: SupabaseUserDto?,
+        accessToken: String,
+        refreshToken: String,
+        emailFallback: String,
+        nameFallback: String,
+        message: String,
+    ): AuthSessionResult {
+        val uid = user?.id.orEmpty()
+        val roleStr = user?.appMetadata?.get("role")?.jsonPrimitive?.contentOrNull
+        val role = if (roleStr.equals("admin", ignoreCase = true)) UserRole.ADMIN else UserRole.STUDENT
+        val name = user?.userMetadata?.get("full_name")?.jsonPrimitive?.contentOrNull
+            ?: user?.userMetadata?.get("display_name")?.jsonPrimitive?.contentOrNull
+            ?: user?.userMetadata?.get("name")?.jsonPrimitive?.contentOrNull
+            ?: nameFallback
+
+        activeUserId = uid
+        activeAccessToken = accessToken
+        if (refreshToken.isNotBlank()) activeRefreshToken = refreshToken
+        return AuthSessionResult(
+            success = true,
+            userId = uid,
+            displayName = name,
+            email = user?.email ?: emailFallback,
+            role = role,
+            isAnonymous = user?.isAnonymous == true,
+            message = message,
+            accessToken = accessToken,
+            refreshToken = refreshToken,
+        )
     }
 
     suspend fun signInWithEmail(
@@ -191,6 +243,7 @@ class SupabaseGateway(
             val localUid = "local-${cleanEmail.hashCode().toUInt().toString(16)}"
             activeUserId = localUid
             activeAccessToken = ""
+            activeRefreshToken = ""
             return AuthSessionResult(
                 success = true,
                 userId = localUid,
@@ -198,7 +251,7 @@ class SupabaseGateway(
                 email = cleanEmail,
                 role = UserRole.STUDENT,
                 isAnonymous = false,
-                message = "Signed in locally (offline Room profile). Add SUPABASE_URL & SUPABASE_ANON_KEY in local.properties for cloud sync.",
+                message = "Signed in locally (offline Room profile).",
             )
         }
 
@@ -216,28 +269,17 @@ class SupabaseGateway(
                     email = "",
                     role = UserRole.STUDENT,
                     isAnonymous = false,
-                    message = "Supabase sign-in failed (HTTP ${response.status.value}). Verify credentials or register first.",
+                    message = "Sign-in failed (HTTP ${response.status.value}). Check email/password or create an account.",
                 )
             }
             val body = response.body<SupabaseAuthResponse>()
-            val user = body.user
-            val uid = user?.id.orEmpty()
-            val roleStr = user?.appMetadata?.get("role")?.jsonPrimitive?.contentOrNull
-            val role = if (roleStr.equals("admin", ignoreCase = true)) UserRole.ADMIN else UserRole.STUDENT
-            val name = user?.userMetadata?.get("full_name")?.jsonPrimitive?.contentOrNull
-                ?: user?.userMetadata?.get("display_name")?.jsonPrimitive?.contentOrNull
-                ?: fallbackName
-
-            activeUserId = uid
-            activeAccessToken = body.accessToken
-            AuthSessionResult(
-                success = true,
-                userId = uid,
-                displayName = name,
-                email = user?.email ?: cleanEmail,
-                role = role,
-                isAnonymous = user?.isAnonymous == true,
-                message = "Signed in with Supabase.",
+            extractUserResult(
+                user = body.user,
+                accessToken = body.accessToken,
+                refreshToken = body.refreshToken,
+                emailFallback = cleanEmail,
+                nameFallback = fallbackName,
+                message = "Welcome back! Syncing your study progress…",
             )
         } catch (t: Throwable) {
             AuthSessionResult(
@@ -247,9 +289,169 @@ class SupabaseGateway(
                 email = "",
                 role = UserRole.STUDENT,
                 isAnonymous = false,
-                message = "Network error during Supabase sign-in: ${t.message ?: "offline"}",
+                message = "Network error during sign-in: ${t.message ?: "offline"}",
             )
         }
+    }
+
+    suspend fun signUpWithEmail(
+        email: String,
+        password: String,
+        displayName: String,
+    ): AuthSessionResult {
+        val cleanEmail = email.trim().lowercase()
+        if (cleanEmail.isBlank() || !cleanEmail.contains("@")) {
+            return AuthSessionResult(false, "", "", "", UserRole.STUDENT, false, "Enter a valid email address.")
+        }
+        if (password.length < 6) {
+            return AuthSessionResult(false, "", "", "", UserRole.STUDENT, false, "Password must be at least 6 characters.")
+        }
+
+        val cleanName = displayName.trim().ifBlank {
+            cleanEmail.substringBefore("@").replaceFirstChar { it.uppercase() }
+        }
+
+        if (!isSupabaseConfigured) {
+            val localUid = "local-${cleanEmail.hashCode().toUInt().toString(16)}"
+            activeUserId = localUid
+            activeAccessToken = ""
+            activeRefreshToken = ""
+            return AuthSessionResult(
+                success = true,
+                userId = localUid,
+                displayName = cleanName,
+                email = cleanEmail,
+                role = UserRole.STUDENT,
+                isAnonymous = false,
+                message = "Account created locally (offline mode).",
+            )
+        }
+
+        return try {
+            val response = client.post("$supabaseUrl/auth/v1/signup") {
+                header("apikey", supabaseAnonKey)
+                contentType(ContentType.Application.Json)
+                setBody(EmailSignUpRequest(cleanEmail, password, mapOf("full_name" to cleanName)))
+            }
+            if (!response.status.isSuccess()) {
+                return AuthSessionResult(
+                    success = false,
+                    userId = "",
+                    displayName = "",
+                    email = "",
+                    role = UserRole.STUDENT,
+                    isAnonymous = false,
+                    message = "Sign-up failed (HTTP ${response.status.value}). Account may already exist — try Sign In.",
+                )
+            }
+            val body = response.body<SupabaseAuthResponse>()
+            if (body.accessToken.isBlank() && body.user != null) {
+                // Email confirmation enabled on Supabase project; allow immediate sign-in attempt or inform clearly
+                return AuthSessionResult(
+                    success = false,
+                    userId = body.user.id,
+                    displayName = cleanName,
+                    email = cleanEmail,
+                    role = UserRole.STUDENT,
+                    isAnonymous = false,
+                    message = "Account created! Please verify your email link, then sign in.",
+                )
+            }
+            extractUserResult(
+                user = body.user,
+                accessToken = body.accessToken,
+                refreshToken = body.refreshToken,
+                emailFallback = cleanEmail,
+                nameFallback = cleanName,
+                message = "Account created! Syncing your Disha notebook…",
+            )
+        } catch (t: Throwable) {
+            AuthSessionResult(
+                success = false,
+                userId = "",
+                displayName = "",
+                email = "",
+                role = UserRole.STUDENT,
+                isAnonymous = false,
+                message = "Network error during sign-up: ${t.message ?: "offline"}",
+            )
+        }
+    }
+
+    suspend fun refreshSession(refreshToken: String = activeRefreshToken): AuthSessionResult? {
+        if (!isSupabaseConfigured || refreshToken.isBlank()) return null
+        return runCatching {
+            val response = client.post("$supabaseUrl/auth/v1/token?grant_type=refresh_token") {
+                header("apikey", supabaseAnonKey)
+                contentType(ContentType.Application.Json)
+                setBody(RefreshTokenRequest(refreshToken))
+            }
+            if (!response.status.isSuccess()) return@runCatching null
+            val body = response.body<SupabaseAuthResponse>()
+            extractUserResult(
+                user = body.user,
+                accessToken = body.accessToken,
+                refreshToken = body.refreshToken.ifBlank { refreshToken },
+                emailFallback = body.user?.email.orEmpty(),
+                nameFallback = "Aspirant",
+                message = "Session refreshed.",
+            )
+        }.getOrNull()
+    }
+
+    /**
+     * Completes a Supabase Google OAuth redirect (`com.disha.app://auth-callback#access_token=...&refresh_token=...`).
+     */
+    suspend fun completeOAuthCallback(callbackUri: String): AuthSessionResult {
+        val params = parseAuthParams(callbackUri)
+        val accessToken = params["access_token"].orEmpty()
+        val refreshToken = params["refresh_token"].orEmpty()
+        if (accessToken.isBlank()) {
+            val errDesc = params["error_description"] ?: "Google sign-in was cancelled or incomplete."
+            return AuthSessionResult(false, "", "", "", UserRole.STUDENT, false, errDesc)
+        }
+        if (!isSupabaseConfigured) {
+            return AuthSessionResult(false, "", "", "", UserRole.STUDENT, false, "Supabase is not configured.")
+        }
+        return try {
+            val response = client.get("$supabaseUrl/auth/v1/user") {
+                header("apikey", supabaseAnonKey)
+                header(HttpHeaders.Authorization, "Bearer $accessToken")
+            }
+            if (!response.status.isSuccess()) {
+                return AuthSessionResult(false, "", "", "", UserRole.STUDENT, false, "Could not verify Google account (HTTP ${response.status.value}).")
+            }
+            val user = response.body<SupabaseUserDto>()
+            extractUserResult(
+                user = user,
+                accessToken = accessToken,
+                refreshToken = refreshToken,
+                emailFallback = user.email.orEmpty(),
+                nameFallback = user.email?.substringBefore("@")?.replaceFirstChar { it.uppercase() } ?: "Aspirant",
+                message = "Signed in with Google! Syncing your study progress…",
+            )
+        } catch (t: Throwable) {
+            AuthSessionResult(false, "", "", "", UserRole.STUDENT, false, "Could not complete Google sign-in: ${t.message ?: "offline"}")
+        }
+    }
+
+    private fun parseAuthParams(uri: String): Map<String, String> {
+        val result = mutableMapOf<String, String>()
+        val parts = listOfNotNull(
+            uri.substringAfter("#", "").takeIf { it != uri && it.isNotBlank() },
+            uri.substringAfter("?", "").substringBefore("#").takeIf { it != uri && it.isNotBlank() },
+        )
+        parts.forEach { segment ->
+            segment.split("&").forEach { pair ->
+                val idx = pair.indexOf('=')
+                if (idx > 0) {
+                    val key = pair.substring(0, idx)
+                    val value = java.net.URLDecoder.decode(pair.substring(idx + 1), Charsets.UTF_8.name())
+                    result[key] = value
+                }
+            }
+        }
+        return result
     }
 
     suspend fun signInAnonymously(displayName: String = "Aspirant"): AuthSessionResult {

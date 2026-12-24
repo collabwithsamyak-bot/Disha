@@ -161,9 +161,59 @@ data class QuestionModel(
     }
 
     fun explanation(lang: StudyLanguage): String = when (lang) {
-        StudyLanguage.HINDI -> explanationHi
-        StudyLanguage.ENGLISH -> explanationEn
-        StudyLanguage.BILINGUAL -> "$explanationHi\n\n$explanationEn"
+        StudyLanguage.HINDI -> resolvedExplanationHi()
+        StudyLanguage.ENGLISH -> resolvedExplanationEn()
+        StudyLanguage.BILINGUAL -> "${resolvedExplanationHi()}\n\n${resolvedExplanationEn()}"
+    }
+
+    fun correctOptionLabel(lang: StudyLanguage): String {
+        val letter = ('A' + correctIndex.coerceIn(0, 3))
+        val text = options(lang).getOrElse(correctIndex) { "" }.trim()
+        return if (text.isNotBlank()) "($letter) $text" else "($letter)"
+    }
+
+    fun hasSubstantiveExplanation(): Boolean =
+        !isWeakExplanation(explanationHi) && !isWeakExplanation(explanationEn)
+
+    fun resolvedExplanationHi(): String {
+        val hi = explanationHi.trim()
+        if (!isWeakExplanation(hi)) return hi
+        val en = explanationEn.trim()
+        if (!isWeakExplanation(en)) return en
+        val answerText = optionsHi.getOrElse(correctIndex) { "" }.ifBlank {
+            optionsEn.getOrElse(correctIndex) { "" }
+        }
+        val letter = ('A' + correctIndex.coerceIn(0, 3))
+        return "सही उत्तर ($letter) $answerText है। यह प्रश्न '$topic' अध्याय के प्रमुख परीक्षा तथ्य पर आधारित है।"
+    }
+
+    fun resolvedExplanationEn(): String {
+        val en = explanationEn.trim()
+        if (!isWeakExplanation(en)) return en
+        val hi = explanationHi.trim()
+        if (!isWeakExplanation(hi)) return hi
+        val answerText = optionsEn.getOrElse(correctIndex) { "" }.ifBlank {
+            optionsHi.getOrElse(correctIndex) { "" }
+        }
+        val letter = ('A' + correctIndex.coerceIn(0, 3))
+        return "The correct answer is ($letter) $answerText. This key exam fact is part of the $topic syllabus."
+    }
+
+    companion object {
+        private val PLACEHOLDER_EXPLANATIONS = setOf(
+            "n/a", "na", "none", "null", "tbd", "todo", "-", "--", "...",
+            "see above", "same as above", "correct", "answer", "व्याख्या", "उपर्युक्त",
+        )
+
+        fun isWeakExplanation(text: String?): Boolean {
+            val trimmed = text?.trim().orEmpty()
+            if (trimmed.length < 12) return true
+            val normalized = trimmed.lowercase().trimEnd('.', '।', '!', ':', ';')
+            if (normalized in PLACEHOLDER_EXPLANATIONS) return true
+            if (normalized.startsWith("see above") || normalized.startsWith("same as above")) return true
+            val wordCount = trimmed.split(Regex("\\s+")).count { it.isNotBlank() }
+            return wordCount < 3
+        }
     }
 }
 

@@ -514,6 +514,45 @@ class TestAiContentAgent(unittest.TestCase):
         self.assertEqual(res, {"ok": True})
         self.assertEqual(tried_models, ["gemini-helium", "gemini-helium", "gemini-3.5-flash-lite"])
 
+    def test_weak_and_placeholder_explanations_are_rejected_and_flagged(self) -> None:
+        self.assertTrue(agent.is_weak_explanation(""))
+        self.assertTrue(agent.is_weak_explanation("See above"))
+        self.assertTrue(agent.is_weak_explanation("उपर्युक्त"))
+        self.assertTrue(agent.is_weak_explanation("Correct"))
+        self.assertFalse(agent.is_weak_explanation("महाराणा कुंभा ने विजय स्तंभ का निर्माण सारंगपुर विजय के बाद करवाया।"))
+
+        placeholder_q = {
+            "id": "q-weak-exp",
+            "examId": "rpsc-ras",
+            "subjectId": "raj-history",
+            "chapterId": "ch-mewar-marwar",
+            "topic": "Mewar",
+            "stemEn": "Who built Vijay Stambh?",
+            "stemHi": "विजय स्तंभ किसने बनवाया?",
+            "optionsEn": ["A", "B", "C", "D"],
+            "optionsHi": ["अ", "ब", "स", "द"],
+            "correctIndex": 1,
+            "explanationEn": "See above",
+            "explanationHi": "उपर्युक्त",
+            "difficulty": "EASY",
+        }
+        valid, err = agent.validate_and_normalize_question(
+            placeholder_q, "raj-itihas-v1", "rpsc-ras", "raj-history", "ch-mewar-marwar", "Mewar"
+        )
+        self.assertIsNone(valid)
+        self.assertIn("explanation", err or "")
+
+        # Keeping a question with missing व्याख्या must be flagged by apply_audit_reviews
+        stats = agent.PackRunStats("raj-itihas-v1", 1, 1, 1, 1, 0, 0, 0, 0)
+        agent.apply_audit_reviews(
+            "raj-itihas-v1",
+            [placeholder_q],
+            [{"id": "q-weak-exp", "action": "keep", "reason": "ok"}],
+            set(),
+            stats,
+        )
+        self.assertEqual(stats.flagged_anomalies, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

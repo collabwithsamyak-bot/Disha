@@ -76,6 +76,7 @@ class DishaRepository(
     private val supabaseGateway: SupabaseGateway,
     val adminPipeline: AdminContentPipeline = AdminContentPipeline(),
     val adPolicyManager: AdPolicyManager = AdPolicyManager(),
+    private val onAuthSessionUpdated: (AuthSessionResult?) -> Unit = {},
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -308,40 +309,61 @@ class DishaRepository(
         return result
     }
 
+    private suspend fun persistSignedInUser(res: AuthSessionResult) {
+        updatePreferences {
+            it.copy(
+                displayName = res.displayName,
+                email = res.email,
+                isSignedIn = true,
+                role = res.role,
+            )
+        }
+        onAuthSessionUpdated(res)
+        runCatching { runBackgroundSync() }
+    }
+
     suspend fun signIn(email: String, password: String, displayName: String): AuthSessionResult {
         val res = supabaseGateway.signInWithEmail(email, password, displayName)
         if (res.success) {
-            updatePreferences {
-                it.copy(
-                    displayName = res.displayName,
-                    email = res.email,
-                    isSignedIn = true,
-                    role = res.role,
-                )
-            }
-            runCatching { runBackgroundSync() }
+            persistSignedInUser(res)
         }
         return res
+    }
+
+    suspend fun signUp(email: String, password: String, displayName: String): AuthSessionResult {
+        val res = supabaseGateway.signUpWithEmail(email, password, displayName)
+        if (res.success) {
+            persistSignedInUser(res)
+        }
+        return res
+    }
+
+    suspend fun completeOAuthCallback(callbackUri: String): AuthSessionResult {
+        val res = supabaseGateway.completeOAuthCallback(callbackUri)
+        if (res.success) {
+            persistSignedInUser(res)
+        }
+        return res
+    }
+
+    suspend fun refreshPersistedSessionIfOnline(refreshToken: String) {
+        val refreshed = supabaseGateway.refreshSession(refreshToken) ?: return
+        if (refreshed.success) {
+            onAuthSessionUpdated(refreshed)
+        }
     }
 
     suspend fun signInAnonymously(displayName: String): AuthSessionResult {
         val res = supabaseGateway.signInAnonymously(displayName)
         if (res.success) {
-            updatePreferences {
-                it.copy(
-                    displayName = res.displayName,
-                    email = "",
-                    isSignedIn = true,
-                    role = res.role,
-                )
-            }
-            runCatching { runBackgroundSync() }
+            persistSignedInUser(res)
         }
         return res
     }
 
     suspend fun signOut() {
         supabaseGateway.signOut()
+        onAuthSessionUpdated(null)
         updatePreferences {
             it.copy(isSignedIn = false, email = "", role = UserRole.STUDENT)
         }

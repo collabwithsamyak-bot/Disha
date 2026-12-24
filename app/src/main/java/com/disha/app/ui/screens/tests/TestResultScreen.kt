@@ -285,32 +285,17 @@ fun TestResultScreen(
                             style = DishaTheme.typography.questionStem,
                             color = colors.inkPrimary,
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "Correct Answer: (${'A' + question.correctIndex}) ${options.getOrElse(question.correctIndex) { "" }}",
-                            style = DishaTheme.typography.label,
-                            color = colors.successGreen,
-                        )
-                        if (userIdx != null && userIdx != question.correctIndex) {
-                            Text(
-                                text = "Your Choice: (${'A' + userIdx}) ${options.getOrElse(userIdx) { "" }}",
-                                style = DishaTheme.typography.label,
-                                color = colors.correctionRed,
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        HandDrawnDivider(seed = index + 40)
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = question.explanation(lang),
-                            style = DishaTheme.typography.bodySmall,
-                            color = colors.inkSecondary,
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        SketchButton(
-                            text = "+ Save as Revision Flashcard",
-                            variant = SketchButtonVariant.GHOST,
-                            onClick = { onAddToFlashcards(question) },
+                        Spacer(modifier = Modifier.height(10.dp))
+                        val isCorrect = if (userIdx == null) null else userIdx == question.correctIndex
+                        com.disha.app.ui.designsystem.ExplanationCard(
+                            correctAnswerLabel = question.correctOptionLabel(lang),
+                            userAnswerLabel = userIdx?.let { "(${'A' + it}) ${options.getOrElse(it) { "" }}" },
+                            explanationHi = question.resolvedExplanationHi(),
+                            explanationEn = question.resolvedExplanationEn(),
+                            isCorrect = isCorrect,
+                            language = lang,
+                            topicTag = question.topic,
+                            onAddToFlashcards = { onAddToFlashcards(question) },
                         )
                     }
                 }

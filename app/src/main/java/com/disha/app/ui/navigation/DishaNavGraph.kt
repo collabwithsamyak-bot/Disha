@@ -72,39 +72,30 @@ object DishaRoutes {
 @Composable
 fun DishaAppRoot(
     viewModel: DishaViewModel,
-    initialOnboardingCompleted: Boolean = true,
-    onMarkOnboardingCompleted: () -> Unit = {},
+    initialSignedInHint: Boolean = false,
 ) {
     val navController = rememberNavController()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val bannerMessage by viewModel.statusBanner.collectAsStateWithLifecycle()
+    val authInProgress by viewModel.authInProgress.collectAsStateWithLifecycle()
+    val authError by viewModel.authError.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    var showOnboarding by remember { mutableStateOf(!initialOnboardingCompleted) }
 
-    LaunchedEffect(state.preferences.isSignedIn) {
-        if (state.preferences.isSignedIn && showOnboarding) {
-            showOnboarding = false
-            onMarkOnboardingCompleted()
-        }
-    }
-
-    if (showOnboarding) {
+    // Mandatory Sign-In Gate: returning signed-in users bypass smoothly via persisted session hint + Room preferences
+    val isAuthenticated = state.preferences.isSignedIn || (state.isLoading && initialSignedInHint)
+    if (!isAuthenticated) {
         OnboardingWelcomeScreen(
             googleOAuthUrl = viewModel.googleOAuthUrl(),
-            onContinueAsGuest = { name ->
-                showOnboarding = false
-                onMarkOnboardingCompleted()
-                viewModel.signInAnonymously(name)
-            },
+            isAuthenticating = authInProgress,
+            authError = authError,
+            onApplyGoalSelection = viewModel::applyOnboardingGoal,
             onSignInWithEmail = { email, password, name ->
-                showOnboarding = false
-                onMarkOnboardingCompleted()
                 viewModel.signIn(email, password, name)
             },
-            onSkipOffline = {
-                showOnboarding = false
-                onMarkOnboardingCompleted()
+            onSignUpWithEmail = { email, password, name ->
+                viewModel.signUp(email, password, name)
             },
+            onClearError = viewModel::clearAuthError,
         )
         return
     }
@@ -176,6 +167,8 @@ fun DishaAppRoot(
             NavHost(
                 navController = navController,
                 startDestination = DishaRoutes.HOME,
+                enterTransition = { androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) },
+                exitTransition = { androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(180)) },
             ) {
                 composable(DishaRoutes.HOME) {
                     HomeScreen(
@@ -198,6 +191,7 @@ fun DishaAppRoot(
                         onOpenFlashcards = { navController.navigate(DishaRoutes.FLASHCARDS) },
                         onOpenNote = { noteId -> navController.navigate(DishaRoutes.openNote(noteId)) },
                         onOpenAnalytics = { navController.navigate(DishaRoutes.PROGRESS) },
+                        onUnlockAdFreePass = viewModel::grantAdFreeFocusPass,
                     )
                 }
 
@@ -225,6 +219,7 @@ fun DishaAppRoot(
                             viewModel.recordPracticeSession(title, examId, qs, res, sec)
                         },
                         onOpenFlashcards = { navController.navigate(DishaRoutes.FLASHCARDS) },
+                        onEnableNotifications = { viewModel.setNotificationsEnabled(true) },
                     )
                 }
 
@@ -234,6 +229,7 @@ fun DishaAppRoot(
                         adPolicyManager = viewModel.repository.adPolicyManager,
                         onOpenTestInstructions = { testId -> navController.navigate(DishaRoutes.testRunner(testId)) },
                         onOpenAttemptResult = { attemptId -> navController.navigate(DishaRoutes.testResult(attemptId)) },
+                        onUnlockAdFreePass = viewModel::grantAdFreeFocusPass,
                     )
                 }
 
@@ -321,6 +317,7 @@ fun DishaAppRoot(
                         state = state,
                         onBack = { navController.popBackStack() },
                         onReviewCard = viewModel::reviewFlashcard,
+                        onEnableNotifications = { viewModel.setNotificationsEnabled(true) },
                     )
                 }
 

@@ -1,7 +1,12 @@
 package com.disha.app.ui.screens.practice
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,7 +18,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
@@ -34,8 +41,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.disha.app.data.ads.AdPolicyManager
 import com.disha.app.data.ads.AppSurface
 import com.disha.app.domain.model.QuestionModel
@@ -44,8 +53,10 @@ import com.disha.app.domain.model.StudyCurriculumCatalog
 import com.disha.app.domain.model.StudyLanguage
 import com.disha.app.domain.scoring.RpscScoringEngine
 import com.disha.app.ui.components.AdMobBannerBar
+import com.disha.app.ui.components.AdMobNativeFeedCard
 import com.disha.app.ui.designsystem.DishaTheme
 import com.disha.app.ui.designsystem.DoodleKind
+import com.disha.app.ui.designsystem.ExplanationCard
 import com.disha.app.ui.designsystem.IllustratedEmptyState
 import com.disha.app.ui.designsystem.InkBadge
 import com.disha.app.ui.designsystem.InkBadgeTone
@@ -65,7 +76,7 @@ import kotlinx.coroutines.delay
 
 /**
  * Structured Practice Hub: Subject (6 Rajasthan pillars) -> Topic -> Focused 10/20/25-question Sets.
- * - Banner ad ONLY at the bottom of the browse/subject list.
+ * - Subtle Native Advanced card every 4th topic card + Adaptive Banner ONLY in the browse list.
  * - ZERO ads inside the active quiz player or post-practice summary.
  */
 @Composable
@@ -80,9 +91,13 @@ fun PracticeScreen(
     onOpenNote: (String) -> Unit,
     onRecordPracticeSession: (String, String, List<QuestionModel>, Map<String, QuestionResponseRecord>, Int) -> Unit,
     onOpenFlashcards: () -> Unit,
+    onEnableNotifications: () -> Unit = {},
 ) {
     val colors = DishaTheme.colors
     val lang = state.preferences.language
+    val adFreeUntil by adPolicyManager.adFreeUntilMillis.collectAsStateWithLifecycle()
+    val nowMs = System.currentTimeMillis()
+    val adsAllowedHere = adFreeUntil <= nowMs
 
     var selectedPillarId by remember(initialPillarId) { mutableStateOf(initialPillarId) }
     var setSize by remember { mutableIntStateOf(20) }
@@ -112,6 +127,9 @@ fun PracticeScreen(
             questions = activeSessionQuestions,
             initialLanguage = lang,
             timedMode = timedMode,
+            streakDays = state.preferences.currentStreakDays,
+            notificationsEnabled = state.preferences.notificationsEnabled,
+            onEnableNotifications = onEnableNotifications,
             onToggleBookmark = onToggleBookmark,
             onAddToFlashcards = onAddToFlashcards,
             onExit = {
@@ -237,72 +255,93 @@ fun PracticeScreen(
             }
 
             if (activePillar == null) {
-                // Level 1: Clean 6-Subject Rajasthan Pillar List (No cluttered raw counts!)
-                items(StudyCurriculumCatalog.pillars, key = { it.id }) { pillar ->
+                // Level 1: Clean 6-Subject Rajasthan Pillar List with Looseleaf pastel icon wells
+                itemsIndexed(StudyCurriculumCatalog.pillars, key = { _, p -> p.id }) { idx, pillar ->
                     val pillarQs = questionsByPillar[pillar.id].orEmpty()
                     val practicedCount = pillarQs.count { it.id in attemptedIds }
                     val progress = if (pillarQs.isEmpty()) 0f else (practicedCount.toFloat() / pillarQs.size.toFloat()).coerceIn(0f, 1f)
                     val topicsCount = StudyCurriculumCatalog.groupIntoTopics(pillar, pillarQs) { it.chapterId }.size
+                    val (wellTint, iconTint) = when (pillar.id) {
+                        "bhugol" -> colors.tintMint to colors.successGreen
+                        "itihas" -> colors.tintPeach to colors.coralPrimary
+                        "kala-sanskriti" -> colors.tintLavender to colors.reviewIndigo
+                        "rajvyavastha" -> colors.tintSky to colors.blueInk
+                        "arthvyavastha" -> colors.tintButter to colors.amberHighlight
+                        else -> colors.paperParchment to colors.inkPrimary
+                    }
 
-                    SketchCard(
-                        seed = pillar.id.hashCode(),
-                        onClick = { selectedPillarId = pillar.id },
-                        contentPadding = PaddingValues(14.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        SketchCard(
+                            seed = pillar.id.hashCode(),
+                            onClick = { selectedPillarId = pillar.id },
+                            contentPadding = PaddingValues(14.dp),
                         ) {
-                            Icon(
-                                imageVector = pillar.icon,
-                                contentDescription = pillar.titleEn,
-                                tint = colors.coralPrimary,
-                                modifier = Modifier.size(28.dp),
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = pillar.localizedTitle(lang),
-                                    style = DishaTheme.typography.cardTitle,
-                                    color = colors.inkPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = pillar.subtitle,
-                                    style = DishaTheme.typography.bodySmall,
-                                    color = colors.inkSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(RoundedCornerShape(11.dp))
+                                        .background(wellTint),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = pillar.icon,
+                                        contentDescription = pillar.titleEn,
+                                        tint = iconTint,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = pillar.localizedTitle(lang),
+                                        style = DishaTheme.typography.cardTitle,
+                                        color = colors.inkPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = pillar.subtitle,
+                                        style = DishaTheme.typography.bodySmall,
+                                        color = colors.inkSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                    contentDescription = "Open ${pillar.titleEn}",
+                                    tint = colors.blueInk,
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                contentDescription = "Open ${pillar.titleEn}",
-                                tint = colors.blueInk,
-                                modifier = Modifier.size(20.dp),
-                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = if (topicsCount > 0) "$topicsCount topic modules" else "Ready to practice",
+                                    style = DishaTheme.typography.badge,
+                                    color = colors.inkTertiary,
+                                )
+                                Text(
+                                    text = "${(progress * 100).toInt()}% practiced",
+                                    style = DishaTheme.typography.badge,
+                                    color = colors.blueInk,
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            SketchProgressBar(progress = progress, seed = pillar.id.hashCode())
                         }
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = if (topicsCount > 0) "$topicsCount topic modules" else "Ready to practice",
-                                style = DishaTheme.typography.badge,
-                                color = colors.inkTertiary,
-                            )
-                            Text(
-                                text = "${(progress * 100).toInt()}% practiced",
-                                style = DishaTheme.typography.badge,
-                                color = colors.blueInk,
-                            )
+                        if (adsAllowedHere && adPolicyManager.isNativeAdAllowed(AppSurface.PRACTICE, idx + 1, nowMs)) {
+                            AdMobNativeFeedCard()
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        SketchProgressBar(progress = progress, seed = pillar.id.hashCode())
                     }
                 }
             } else {
@@ -321,7 +360,7 @@ fun PracticeScreen(
                         )
                     }
                 } else {
-                    items(topicBuckets, key = { it.topicId }) { bucket ->
+                    itemsIndexed(topicBuckets, key = { _, b -> b.topicId }) { idx, bucket ->
                         val practicedInTopic = bucket.items.count { it.id in attemptedIds }
                         val progress = if (bucket.items.isEmpty()) 0f else (practicedInTopic.toFloat() / bucket.items.size.toFloat()).coerceIn(0f, 1f)
                         val chunkedSets = bucket.items.chunked(setSize)
@@ -330,78 +369,83 @@ fun PracticeScreen(
                                 bucket.items.firstOrNull()?.chapterId == n.chapterId
                         }
 
-                        SketchCard(
-                            seed = bucket.topicId.hashCode(),
-                            contentPadding = PaddingValues(14.dp),
-                        ) {
-                            Text(
-                                text = bucket.localizedTitle(lang),
-                                style = DishaTheme.typography.cardTitle,
-                                color = colors.inkPrimary,
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            SketchProgressBar(
-                                progress = progress,
-                                fillColor = colors.successGreen,
-                                height = 8.dp,
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            SketchCard(
                                 seed = bucket.topicId.hashCode(),
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
+                                contentPadding = PaddingValues(14.dp),
+                            ) {
+                                Text(
+                                    text = bucket.localizedTitle(lang),
+                                    style = DishaTheme.typography.cardTitle,
+                                    color = colors.inkPrimary,
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                SketchProgressBar(
+                                    progress = progress,
+                                    fillColor = colors.successGreen,
+                                    height = 8.dp,
+                                    seed = bucket.topicId.hashCode(),
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
 
-                            // Focused numbered practice sets (Set 1, Set 2, ...) so huge banks are bite-sized
-                            if (chunkedSets.size > 1) {
+                                // Focused numbered practice sets (Set 1, Set 2, ...) so huge banks are bite-sized
+                                if (chunkedSets.size > 1) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        chunkedSets.take(12).forEachIndexed { setIdx, setQuestions ->
+                                            NotebookTab(
+                                                label = "Set ${setIdx + 1}",
+                                                selected = false,
+                                                onClick = {
+                                                    activeSessionTitle = "${bucket.titleHi} · Set ${setIdx + 1}"
+                                                    activeSessionQuestions = setQuestions
+                                                },
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                }
+
                                 Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    chunkedSets.take(12).forEachIndexed { idx, setQuestions ->
-                                        NotebookTab(
-                                            label = "Set ${idx + 1}",
-                                            selected = false,
-                                            onClick = {
-                                                activeSessionTitle = "${bucket.titleHi} · Set ${idx + 1}"
-                                                activeSessionQuestions = setQuestions
-                                            },
+                                    SketchButton(
+                                        text = "Practice ($setSize Qs)",
+                                        leadingIcon = Icons.Rounded.PlayArrow,
+                                        variant = SketchButtonVariant.PRIMARY,
+                                        onClick = {
+                                            activeSessionTitle = bucket.localizedTitle(lang)
+                                            val unattempted = bucket.items.filter { it.id !in attemptedIds }
+                                            activeSessionQuestions = (if (unattempted.size >= setSize) unattempted else bucket.items)
+                                                .shuffled()
+                                                .take(setSize)
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (matchingNote != null) {
+                                        SketchButton(
+                                            text = "Notes",
+                                            variant = SketchButtonVariant.SECONDARY,
+                                            onClick = { onOpenNote(matchingNote.id) },
                                         )
                                     }
                                 }
-                                Spacer(modifier = Modifier.height(10.dp))
                             }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                SketchButton(
-                                    text = "Practice ($setSize Qs)",
-                                    leadingIcon = Icons.Rounded.PlayArrow,
-                                    variant = SketchButtonVariant.PRIMARY,
-                                    onClick = {
-                                        activeSessionTitle = bucket.localizedTitle(lang)
-                                        val unattempted = bucket.items.filter { it.id !in attemptedIds }
-                                        activeSessionQuestions = (if (unattempted.size >= setSize) unattempted else bucket.items)
-                                            .shuffled()
-                                            .take(setSize)
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                )
-                                if (matchingNote != null) {
-                                    SketchButton(
-                                        text = "Notes",
-                                        variant = SketchButtonVariant.SECONDARY,
-                                        onClick = { onOpenNote(matchingNote.id) },
-                                    )
-                                }
+                            if (adsAllowedHere && adPolicyManager.isNativeAdAllowed(AppSurface.PRACTICE, idx + 1, nowMs)) {
+                                AdMobNativeFeedCard()
                             }
                         }
                     }
                 }
             }
 
-            // Real AdMob Banner ONLY at the bottom of Practice browse list (never in quiz player)
-            if (adPolicyManager.isBannerAllowed(AppSurface.PRACTICE)) {
+            // Real Anchored Adaptive Banner ONLY at the bottom of Practice browse list (never in quiz player)
+            if (adsAllowedHere && adPolicyManager.isBannerAllowed(AppSurface.PRACTICE, nowMs)) {
                 item {
                     AdMobBannerBar()
                 }
@@ -418,6 +462,9 @@ private fun PracticeRunnerView(
     questions: List<QuestionModel>,
     initialLanguage: StudyLanguage,
     timedMode: Boolean,
+    streakDays: Int,
+    notificationsEnabled: Boolean,
+    onEnableNotifications: () -> Unit,
     onToggleBookmark: (String, Boolean) -> Unit,
     onAddToFlashcards: (QuestionModel) -> Unit,
     onExit: () -> Unit,
@@ -467,45 +514,33 @@ private fun PracticeRunnerView(
                 totalTimeSpentSeconds = elapsedSeconds,
                 autoSubmitted = false,
             )
+            val celebrationHeadline = when {
+                summary.accuracyPercent >= 85.0 -> "Outstanding Accuracy!"
+                summary.accuracyPercent >= 65.0 -> "Solid Practice Win!"
+                else -> "Session Completed!"
+            }
+            val identityAward = when {
+                summary.accuracyPercent >= 80.0 -> "Sharp Exam Performer"
+                else -> "Consistent Aspirant"
+            }
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 item {
-                    NotebookSectionHeader(
-                        title = "Practice Summary",
-                        annotation = title,
-                        underlineColor = colors.successGreen,
-                    )
-                }
-                item {
-                    SketchCard(seed = 505, backgroundColor = colors.paperHighlight) {
-                        Text(
-                            text = "RPSC Score: ${RpscScoringEngine.formatScore(summary.score)} / ${RpscScoringEngine.formatScore(summary.maxScore)}",
-                            style = DishaTheme.typography.displayTitle,
-                            color = colors.inkPrimary,
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            InkBadge(text = "Correct: ${summary.correct}", tone = InkBadgeTone.SUCCESS)
-                            InkBadge(text = "Wrong: ${summary.incorrect}", tone = InkBadgeTone.DANGER)
-                            InkBadge(text = "Accuracy: ${summary.accuracyPercent.toInt()}%", tone = InkBadgeTone.BLUE_INK)
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = "Recorded into your preparation analytics.",
-                            style = DishaTheme.typography.bodySmall,
-                            color = colors.inkSecondary,
-                        )
-                    }
-                }
-                item {
-                    SketchButton(
-                        text = "Done · Back to Practice",
-                        variant = SketchButtonVariant.PRIMARY,
-                        onClick = onExit,
-                        modifier = Modifier.fillMaxWidth(),
+                    com.disha.app.ui.designsystem.GotDoneCelebrationCard(
+                        headline = celebrationHeadline,
+                        subtitle = "$title · Net RPSC Score ${RpscScoringEngine.formatScore(summary.score)} / ${RpscScoringEngine.formatScore(summary.maxScore)} (${summary.correct} correct, ${summary.incorrect} wrong).",
+                        scoreValue = "${summary.accuracyPercent.toInt()}%",
+                        scoreLabel = "accuracy",
+                        completionFraction = (summary.accuracyPercent / 100.0).toFloat(),
+                        identityBadge = identityAward,
+                        streakDays = streakDays + 1,
+                        primaryActionLabel = "Done · Back to Practice",
+                        onPrimaryAction = onExit,
+                        showPostWinReminderAsk = !notificationsEnabled,
+                        onEnableReminder = onEnableNotifications,
                     )
                 }
             }
@@ -651,34 +686,22 @@ private fun PracticeRunnerView(
                 }
             }
 
-            if (selectedIndex != null) {
-                item {
-                    val isRight = selectedIndex == question.correctIndex
-                    SketchCard(
-                        seed = 612,
-                        backgroundColor = if (isRight) colors.successGreenContainer else colors.paperHighlight,
-                        borderColor = if (isRight) colors.successGreen else colors.amberHighlight,
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            InkBadge(
-                                text = if (isRight) "Correct (+2.00) · व्याख्या" else "Incorrect (-0.67) · व्याख्या",
-                                tone = if (isRight) InkBadgeTone.SUCCESS else InkBadgeTone.DANGER,
-                            )
-                            SketchButton(
-                                text = "+ Flashcard",
-                                variant = SketchButtonVariant.GHOST,
-                                onClick = { onAddToFlashcards(question) },
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = question.explanation(language),
-                            style = DishaTheme.typography.body,
-                            color = colors.inkPrimary,
+            item {
+                AnimatedVisibility(
+                    visible = selectedIndex != null,
+                    enter = fadeIn() + expandVertically(),
+                ) {
+                    if (selectedIndex != null) {
+                        val isRight = selectedIndex == question.correctIndex
+                        ExplanationCard(
+                            correctAnswerLabel = question.correctOptionLabel(language),
+                            userAnswerLabel = if (!isRight) "(${'A' + selectedIndex}) ${options.getOrElse(selectedIndex) { "" }}" else null,
+                            explanationHi = question.resolvedExplanationHi(),
+                            explanationEn = question.resolvedExplanationEn(),
+                            isCorrect = isRight,
+                            language = language,
+                            topicTag = question.topic,
+                            onAddToFlashcards = { onAddToFlashcards(question) },
                         )
                     }
                 }

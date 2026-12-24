@@ -170,4 +170,88 @@ class SupabaseGatewayTest {
         assertTrue(observedPaths.any { it.endsWith("/rest/v1/flashcard_states") })
         assertTrue(observedPaths.any { it.endsWith("/rest/v1/content_pack_manifests") })
     }
+
+    @Test
+    fun `supabase gateway handles email sign-up, Google OAuth deep-link callback, and session refresh`() = runTest {
+        val mockEngine = MockEngine { request ->
+            when {
+                request.url.encodedPath.endsWith("/auth/v1/signup") -> {
+                    respond(
+                        content = """
+                            {
+                              "access_token": "signup-jwt-1",
+                              "refresh_token": "refresh-tok-1",
+                              "user": {
+                                "id": "user-new-42",
+                                "email": "meera@rajasthan.in",
+                                "user_metadata": { "full_name": "Meera Rathore" }
+                              }
+                            }
+                        """.trimIndent(),
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                    )
+                }
+
+                request.url.encodedPath.endsWith("/auth/v1/user") -> {
+                    assertEquals("Bearer google-access-99", request.headers[HttpHeaders.Authorization])
+                    respond(
+                        content = """
+                            {
+                              "id": "google-uid-99",
+                              "email": "arjun@gmail.com",
+                              "user_metadata": { "name": "Arjun Shekhawat" }
+                            }
+                        """.trimIndent(),
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                    )
+                }
+
+                request.url.encodedPath.endsWith("/auth/v1/token") -> {
+                    respond(
+                        content = """
+                            {
+                              "access_token": "refreshed-jwt-2",
+                              "refresh_token": "refresh-tok-2",
+                              "user": {
+                                "id": "google-uid-99",
+                                "email": "arjun@gmail.com",
+                                "user_metadata": { "name": "Arjun Shekhawat" }
+                              }
+                            }
+                        """.trimIndent(),
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                    )
+                }
+
+                else -> respond("{}", HttpStatusCode.NotFound)
+            }
+        }
+
+        val gateway = SupabaseGateway(
+            supabaseUrl = "https://demo.supabase.co",
+            supabaseAnonKey = "anon-test-key",
+            engine = mockEngine,
+        )
+
+        val signUp = gateway.signUpWithEmail("meera@rajasthan.in", "secure123", "Meera Rathore")
+        assertTrue(signUp.success)
+        assertEquals("user-new-42", signUp.userId)
+        assertEquals("refresh-tok-1", signUp.refreshToken)
+
+        val oauth = gateway.completeOAuthCallback(
+            "com.disha.app://auth-callback#access_token=google-access-99&refresh_token=google-refresh-99&token_type=bearer"
+        )
+        assertTrue(oauth.success)
+        assertEquals("google-uid-99", oauth.userId)
+        assertEquals("Arjun Shekhawat", oauth.displayName)
+        assertEquals("google-refresh-99", oauth.refreshToken)
+
+        val refreshed = gateway.refreshSession("google-refresh-99")
+        assertNotNull(refreshed)
+        assertEquals("refreshed-jwt-2", refreshed!!.accessToken)
+        assertEquals("refresh-tok-2", refreshed.refreshToken)
+    }
 }

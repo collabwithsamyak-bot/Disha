@@ -1,6 +1,8 @@
 package com.disha.app.ui.screens.home
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,8 +14,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Assignment
+import androidx.compose.material.icons.automirrored.rounded.Assignment
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -23,14 +26,19 @@ import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.disha.app.data.ads.AdPolicyManager
 import com.disha.app.data.ads.AppSurface
 import com.disha.app.domain.model.StudyCurriculumCatalog
 import com.disha.app.ui.components.AdMobBannerBar
+import com.disha.app.ui.components.AdMobNativeFeedCard
+import com.disha.app.ui.components.RewardedFocusPassCard
 import com.disha.app.ui.designsystem.DishaBrandMark
 import com.disha.app.ui.designsystem.DishaTheme
 import com.disha.app.ui.designsystem.EditorialDarkCard
@@ -51,9 +59,9 @@ import java.util.Calendar
 import java.util.Locale
 
 /**
- * Clean Testbook-style Home Dashboard with quick-access cards:
+ * Looseleaf Academic Notebook Home Dashboard with quick-access cards:
  * Continue Learning, Daily Quiz, Full Mock Tests, Subject-wise Practice (6 Rajasthan pillars),
- * Saved/Bookmarks, and Flashcards — plus a policy-safe bottom AdMob Banner.
+ * Saved/Bookmarks, Optional 2-Hour Ad-Free Rewarded Focus Pass, Native feed card, and Adaptive Banner.
  */
 @Composable
 fun HomeScreen(
@@ -70,10 +78,14 @@ fun HomeScreen(
     onOpenFlashcards: () -> Unit,
     onOpenNote: (String) -> Unit,
     onOpenAnalytics: () -> Unit,
+    onUnlockAdFreePass: () -> Unit = {},
 ) {
     val colors = DishaTheme.colors
     val lang = state.preferences.language
     val exam = state.selectedExam
+    val adFreeUntil by adPolicyManager.adFreeUntilMillis.collectAsStateWithLifecycle()
+    val nowMs = System.currentTimeMillis()
+    val isAdFree = adFreeUntil > nowMs
     val greeting = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
         in 4..11 -> "Good morning"
         in 12..16 -> "Good afternoon"
@@ -142,8 +154,30 @@ fun HomeScreen(
                 }
             }
 
-            // 2. Continue Learning Hero Card + Daily Goal Ring
+            // 2. "Today's One Thing" Hero Card + Identity Habit Framing + Goal-Gradient Ring
             item {
+                val cal = Calendar.getInstance()
+                val isMonday = cal.get(Calendar.DAY_OF_WEEK) == Calendar.MONDAY
+                val identityLabel = when (exam?.id) {
+                    "rpsc-ras" -> "Consistent RAS Aspirant"
+                    "rssb-cet" -> "Focused CET Scholar"
+                    "raj-patwar" -> "Disciplined Patwar Aspirant"
+                    "reet", "raj-3rd-grade" -> "Dedicated Teaching Aspirant"
+                    else -> "Consistent Rajasthan Aspirant"
+                }
+                val dueCount = state.dueFlashcards.size
+                val remainingToday = (state.preferences.dailyQuestionTarget - state.preferences.questionsPracticedToday).coerceAtLeast(0)
+                val urgencyCopy = when {
+                    isMonday && state.preferences.questionsPracticedToday == 0 ->
+                        "Fresh week start — lock in Day 1 of your weekly Rajasthan GK streak"
+                    remainingToday > 0 && dueCount > 0 ->
+                        "$remainingToday Qs left today · $dueCount cards due — keep your streak alive"
+                    remainingToday > 0 ->
+                        "Just $remainingToday questions away from closing today's ring"
+                    else ->
+                        "Daily ring closed! Keep sharpening your edge with a quick mock"
+                }
+
                 EditorialDarkCard(seed = 11) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -153,27 +187,33 @@ fun HomeScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 InkBadge(
-                                    text = "${state.preferences.currentStreakDays}d streak",
+                                    text = identityLabel,
                                     tone = InkBadgeTone.DARK_ON_CHARCOAL,
                                 )
                                 InkBadge(
-                                    text = exam?.markingScheme?.formattedSummary() ?: "+2.0 / -2/3",
-                                    tone = InkBadgeTone.DARK_ON_CHARCOAL,
+                                    text = "${state.preferences.currentStreakDays}d streak",
+                                    tone = InkBadgeTone.SUCCESS,
                                 )
                             }
                             Spacer(modifier = Modifier.height(10.dp))
                             Text(
-                                text = exam?.nameEn ?: "RPSC RAS Prelims",
+                                text = "TODAY'S ONE THING",
+                                style = DishaTheme.typography.badge,
+                                color = colors.coralPrimary,
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = if (draftTest != null) {
+                                    "Resume ${draftTest.titleEn}"
+                                } else {
+                                    "10-Question Daily Quiz • ~4 min"
+                                },
                                 style = DishaTheme.typography.sectionHeader,
                                 color = colors.onDarkAnchor,
                             )
-                            Spacer(modifier = Modifier.height(3.dp))
+                            Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = if (state.attempts.isEmpty()) {
-                                    "Pick up right where you left off"
-                                } else {
-                                    "${state.attempts.size} sessions · ${String.format(Locale.US, "%.1f", state.overallAccuracyPercent)}% accuracy"
-                                },
+                                text = urgencyCopy,
                                 style = DishaTheme.typography.bodySmall,
                                 color = colors.onDarkAnchorMuted,
                             )
@@ -183,7 +223,7 @@ fun HomeScreen(
                             progress = dailyProgress,
                             centerValue = "${state.preferences.questionsPracticedToday}/${state.preferences.dailyQuestionTarget}",
                             centerSubtitle = "daily Qs",
-                            ringColor = colors.coralPrimary,
+                            ringColor = if (dailyProgress >= 1f) colors.successGreen else colors.coralPrimary,
                             trackColor = colors.darkAnchorStroke,
                             textColor = colors.onDarkAnchor,
                             subTextColor = colors.onDarkAnchorMuted,
@@ -201,22 +241,59 @@ fun HomeScreen(
                     ) {
                         val primaryTestId = draftTest?.id ?: dailyQuiz?.id
                         SketchButton(
-                            text = if (draftTest != null) "Continue Learning" else "Start Daily Quiz",
+                            text = if (draftTest != null) "Resume now →" else "Start now →",
                             leadingIcon = Icons.Rounded.PlayArrow,
                             variant = SketchButtonVariant.CORAL,
                             onClick = {
                                 if (primaryTestId != null) onStartTest(primaryTestId)
-                                else onOpenPracticePillar("bhugol")
+                                else onOpenPracticePillar("samanya-gyan")
                             },
-                            modifier = Modifier.weight(1.3f),
+                            modifier = Modifier.weight(1.4f),
                         )
                         SketchButton(
-                            text = "Switch Exam",
+                            text = exam?.nameEn?.substringBefore(" ") ?: "Exam",
                             variant = SketchButtonVariant.SECONDARY,
                             onClick = onOpenExams,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(0.9f),
                         )
                     }
+                }
+            }
+
+            // 2b. Curiosity Gap Teaser Card (RPSC RAS Prelims Dec 2026)
+            item {
+                SketchCard(
+                    seed = 2026,
+                    backgroundColor = colors.paperHighlight,
+                    borderColor = colors.coralPrimary.copy(alpha = 0.45f),
+                    accentStripColor = colors.coralPrimary,
+                    onClick = { onOpenPracticePillar("kala-sanskriti") },
+                    contentPadding = PaddingValues(14.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        InkBadge(text = "RPSC RAS Prelims · 6 Dec 2026", tone = InkBadgeTone.AMBER)
+                        Text(
+                            text = "Solve →",
+                            style = DishaTheme.typography.label,
+                            color = colors.coralPrimary,
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Can you solve this recent RPSC RAS Prelims question?",
+                        style = DishaTheme.typography.cardTitle,
+                        color = colors.inkPrimary,
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "“दशहरे पर पहनी जाने वाली ‘मदील’ व दादू-पंथ के ‘नागा’ उप-संप्रदाय पर पूछा गया प्रश्न — व्याख्या सहित हल करें।”",
+                        style = DishaTheme.typography.bodySmall,
+                        color = colors.inkSecondary,
+                    )
                 }
             }
 
@@ -244,7 +321,7 @@ fun HomeScreen(
                             title = "Full Mock Tests",
                             subtitle = "RPSC & RSSB exam pattern",
                             badge = "Ad-Free",
-                            icon = Icons.Rounded.Assignment,
+                            icon = Icons.AutoMirrored.Rounded.Assignment,
                             tintBackground = colors.tintSky,
                             accentColor = colors.blueInk,
                             onClick = onOpenTests,
@@ -280,11 +357,11 @@ fun HomeScreen(
                 }
             }
 
-            // 4. Subject-wise Practice Shortcuts (6 Clean Rajasthan Pillars)
+            // 4. Subject-wise Practice Shortcuts (6 Clean Rajasthan Pillars with Looseleaf pastel icon wells)
             item {
                 NotebookSectionHeader(
                     title = "Subject-wise Practice",
-                    annotation = "Structured topics with Hindi + English व्याख्या",
+                    annotation = "Structured topics with mandatory Hindi + English व्याख्या",
                     actionLabel = "Analytics →",
                     onActionClick = onOpenAnalytics,
                     underlineColor = colors.coralPrimary,
@@ -297,20 +374,37 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     rowPillars.forEach { pillar ->
+                        val (wellTint, iconTint) = when (pillar.id) {
+                            "bhugol" -> colors.tintMint to colors.successGreen
+                            "itihas" -> colors.tintPeach to colors.coralPrimary
+                            "kala-sanskriti" -> colors.tintLavender to colors.reviewIndigo
+                            "rajvyavastha" -> colors.tintSky to colors.blueInk
+                            "arthvyavastha" -> colors.tintButter to colors.amberHighlight
+                            else -> colors.paperParchment to colors.inkPrimary
+                        }
                         SketchCard(
                             seed = pillar.id.hashCode(),
                             backgroundColor = colors.paperSurface,
+                            borderColor = colors.inkStrokeSubtle,
                             onClick = { onOpenPracticePillar(pillar.id) },
                             contentPadding = PaddingValues(14.dp),
                             modifier = Modifier.weight(1f),
                         ) {
-                            Icon(
-                                imageVector = pillar.icon,
-                                contentDescription = pillar.titleEn,
-                                tint = colors.coralPrimary,
-                                modifier = Modifier.size(24.dp),
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(wellTint),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = pillar.icon,
+                                    contentDescription = pillar.titleEn,
+                                    tint = iconTint,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
                             Text(
                                 text = pillar.titleHi,
                                 style = DishaTheme.typography.cardTitle,
@@ -330,6 +424,13 @@ fun HomeScreen(
                     if (rowPillars.size == 1) {
                         Spacer(modifier = Modifier.weight(1f))
                     }
+                }
+            }
+
+            // Subtle blended Native Advanced Ad Card inside Home browse feed (hidden during 2h Ad-Free Pass)
+            if (!isAdFree && adPolicyManager.isNativeAdAllowed(AppSurface.HOME, AdPolicyManager.NATIVE_AD_INTERVAL, nowMs)) {
+                item {
+                    AdMobNativeFeedCard()
                 }
             }
 
@@ -374,7 +475,18 @@ fun HomeScreen(
                 }
             }
 
-            // 6. Official Exam Brief
+            // 6. Optional Rewarded 2-Hour Ad-Free Focus Pass
+            if (adPolicyManager.isRewardedAdAllowed(AppSurface.HOME)) {
+                item {
+                    RewardedFocusPassCard(
+                        isAdFreeActive = isAdFree,
+                        remainingMinutes = adPolicyManager.remainingAdFreeMinutes(nowMs),
+                        onRewardEarned = onUnlockAdFreePass,
+                    )
+                }
+            }
+
+            // 7. Official Exam Brief
             if (exam != null) {
                 item {
                     NotebookSectionHeader(
@@ -405,8 +517,8 @@ fun HomeScreen(
                 }
             }
 
-            // Policy-Safe Real AdMob Banner Slot (strictly gated by AdPolicyManager)
-            if (adPolicyManager.isBannerAllowed(AppSurface.HOME)) {
+            // Policy-Safe Anchored Adaptive Banner Slot (hidden automatically during 2h Ad-Free Pass)
+            if (!isAdFree && adPolicyManager.isBannerAllowed(AppSurface.HOME, nowMs)) {
                 item {
                     AdMobBannerBar()
                 }

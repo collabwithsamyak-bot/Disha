@@ -430,7 +430,7 @@ fun SketchButton(
         modifier = surfaceMod
             .defaultMinSize(minWidth = 60.dp, minHeight = 48.dp)
             .clip(RoundedCornerShape(11.dp))
-            .alpha(if (enabled) 1f else 0.45f)
+            .let { if (!enabled) it.alpha(0.48f) else it }
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.Center,
@@ -450,8 +450,46 @@ fun SketchButton(
             style = DishaTheme.typography.label,
             color = contentColor,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+/**
+ * Editorial callout with hanging opening quotation mark so every line of body text
+ * snaps cleanly to the same left alignment rail.
+ */
+@Composable
+fun HangingQuoteCallout(
+    quote: String,
+    attribution: String,
+    modifier: Modifier = Modifier,
+) {
+    val colors = DishaTheme.colors
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Text(
+            text = "“",
+            style = DishaTheme.typography.displayTitle,
+            color = colors.coralPrimary,
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "$quote”",
+                style = DishaTheme.typography.body,
+                color = colors.inkPrimary,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "— $attribution",
+                style = DishaTheme.typography.marginNote,
+                color = colors.inkSecondary,
+            )
+        }
     }
 }
 
@@ -989,11 +1027,17 @@ fun SketchTextField(
     leadingIcon: ImageVector? = null,
     singleLine: Boolean = true,
     minLines: Int = 1,
-    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardType: androidx.compose.ui.text.input.KeyboardType = androidx.compose.ui.text.input.KeyboardType.Text,
+    keyboardOptions: KeyboardOptions = KeyboardOptions(keyboardType = keyboardType),
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     seed: Int = placeholder.hashCode(),
 ) {
     val colors = DishaTheme.colors
+    val visualTransformation = if (keyboardType == androidx.compose.ui.text.input.KeyboardType.Password) {
+        androidx.compose.ui.text.input.PasswordVisualTransformation()
+    } else {
+        androidx.compose.ui.text.input.VisualTransformation.None
+    }
     Column(modifier = modifier.fillMaxWidth()) {
         if (!label.isNullOrBlank()) {
             Text(
@@ -1044,6 +1088,7 @@ fun SketchTextField(
                         onValueChange = onValueChange,
                         singleLine = singleLine,
                         minLines = minLines,
+                        visualTransformation = visualTransformation,
                         textStyle = DishaTheme.typography.body.merge(TextStyle(color = colors.inkPrimary)),
                         cursorBrush = SolidColor(colors.coralPrimary),
                         keyboardOptions = keyboardOptions,

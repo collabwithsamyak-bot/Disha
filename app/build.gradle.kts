@@ -104,6 +104,13 @@ android {
         )
         buildConfigField(
             "String",
+            "ADMOB_NATIVE_UNIT_ID",
+            quoteForBuildConfig(
+                resolveConfigValue("ADMOB_NATIVE_UNIT_ID", "disha.admobNativeId", "ADMOB_NATIVE_UNIT_ID", "ca-app-pub-3940256099942544/2247696110")
+            )
+        )
+        buildConfigField(
+            "String",
             "ADMOB_REWARDED_UNIT_ID",
             quoteForBuildConfig(
                 resolveConfigValue("ADMOB_REWARDED_UNIT_ID", "disha.admobRewardedId", "ADMOB_REWARDED_UNIT_ID", "ca-app-pub-3940256099942544/5224354917")
