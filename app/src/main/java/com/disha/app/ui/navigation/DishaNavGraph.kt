@@ -34,6 +34,7 @@ import com.disha.app.ui.screens.exams.ExamsScreen
 import com.disha.app.ui.screens.flashcards.FlashcardsScreen
 import com.disha.app.ui.screens.home.HomeScreen
 import com.disha.app.ui.screens.notes.NotesScreen
+import com.disha.app.ui.screens.onboarding.OnboardingWelcomeScreen
 import com.disha.app.ui.screens.practice.PracticeScreen
 import com.disha.app.ui.screens.profile.ProfileScreen
 import com.disha.app.ui.screens.search.SearchScreen
@@ -41,11 +42,13 @@ import com.disha.app.ui.screens.tests.TestResultScreen
 import com.disha.app.ui.screens.tests.TestRunnerScreen
 import com.disha.app.ui.screens.tests.TestsScreen
 import com.disha.app.ui.state.DishaViewModel
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 
 object DishaRoutes {
     const val HOME = "home"
     const val PRACTICE = "practice"
-    const val PRACTICE_CHAPTER = "practice?chapterId={chapterId}&bookmarked={bookmarked}"
+    const val PRACTICE_CHAPTER = "practice?chapterId={chapterId}&pillarId={pillarId}&bookmarked={bookmarked}"
     const val TESTS = "tests"
     const val NOTES = "notes"
     const val NOTES_OPEN = "notes?noteId={noteId}"
@@ -60,17 +63,51 @@ object DishaRoutes {
 
     fun testRunner(testId: String) = "test_runner/$testId"
     fun testResult(attemptId: String) = "test_result/$attemptId"
-    fun practiceChapter(chapterId: String) = "practice?chapterId=$chapterId&bookmarked=false"
-    fun practiceBookmarked() = "practice?chapterId=&bookmarked=true"
+    fun practicePillar(pillarId: String) = "practice?chapterId=&pillarId=$pillarId&bookmarked=false"
+    fun practiceChapter(chapterId: String) = "practice?chapterId=$chapterId&pillarId=&bookmarked=false"
+    fun practiceBookmarked() = "practice?chapterId=&pillarId=&bookmarked=true"
     fun openNote(noteId: String) = "notes?noteId=$noteId"
 }
 
 @Composable
-fun DishaAppRoot(viewModel: DishaViewModel) {
+fun DishaAppRoot(
+    viewModel: DishaViewModel,
+    initialOnboardingCompleted: Boolean = true,
+    onMarkOnboardingCompleted: () -> Unit = {},
+) {
     val navController = rememberNavController()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val bannerMessage by viewModel.statusBanner.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    var showOnboarding by remember { mutableStateOf(!initialOnboardingCompleted) }
+
+    LaunchedEffect(state.preferences.isSignedIn) {
+        if (state.preferences.isSignedIn && showOnboarding) {
+            showOnboarding = false
+            onMarkOnboardingCompleted()
+        }
+    }
+
+    if (showOnboarding) {
+        OnboardingWelcomeScreen(
+            googleOAuthUrl = viewModel.googleOAuthUrl(),
+            onContinueAsGuest = { name ->
+                showOnboarding = false
+                onMarkOnboardingCompleted()
+                viewModel.signInAnonymously(name)
+            },
+            onSignInWithEmail = { email, password, name ->
+                showOnboarding = false
+                onMarkOnboardingCompleted()
+                viewModel.signIn(email, password, name)
+            },
+            onSkipOffline = {
+                showOnboarding = false
+                onMarkOnboardingCompleted()
+            },
+        )
+        return
+    }
 
     LaunchedEffect(bannerMessage) {
         if (!bannerMessage.isNullOrBlank()) {
@@ -148,6 +185,14 @@ fun DishaAppRoot(viewModel: DishaViewModel) {
                         onOpenSearch = { navController.navigate(DishaRoutes.SEARCH) },
                         onOpenProfile = { navController.navigate(DishaRoutes.PROFILE) },
                         onStartTest = { testId -> navController.navigate(DishaRoutes.testRunner(testId)) },
+                        onOpenTests = {
+                            navController.navigate(DishaRoutes.TESTS) {
+                                popUpTo(DishaRoutes.HOME) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
+                        onOpenPracticePillar = { pillarId -> navController.navigate(DishaRoutes.practicePillar(pillarId)) },
                         onOpenPracticeChapter = { chId -> navController.navigate(DishaRoutes.practiceChapter(chId)) },
                         onOpenBookmarkedPractice = { navController.navigate(DishaRoutes.practiceBookmarked()) },
                         onOpenFlashcards = { navController.navigate(DishaRoutes.FLASHCARDS) },
@@ -160,15 +205,18 @@ fun DishaAppRoot(viewModel: DishaViewModel) {
                     route = DishaRoutes.PRACTICE_CHAPTER,
                     arguments = listOf(
                         navArgument("chapterId") { type = NavType.StringType; defaultValue = "" },
+                        navArgument("pillarId") { type = NavType.StringType; defaultValue = "" },
                         navArgument("bookmarked") { type = NavType.BoolType; defaultValue = false },
                     ),
                 ) { backStack ->
                     val chapterId = backStack.arguments?.getString("chapterId").orEmpty().ifBlank { null }
+                    val pillarId = backStack.arguments?.getString("pillarId").orEmpty().ifBlank { null }
                     val bookmarked = backStack.arguments?.getBoolean("bookmarked") ?: false
                     PracticeScreen(
                         state = state,
                         adPolicyManager = viewModel.repository.adPolicyManager,
                         initialChapterId = chapterId,
+                        initialPillarId = pillarId,
                         initialBookmarkedOnly = bookmarked,
                         onToggleBookmark = viewModel::toggleQuestionBookmark,
                         onAddToFlashcards = viewModel::addQuestionToFlashcards,
@@ -183,6 +231,7 @@ fun DishaAppRoot(viewModel: DishaViewModel) {
                 composable(DishaRoutes.TESTS) {
                     TestsScreen(
                         state = state,
+                        adPolicyManager = viewModel.repository.adPolicyManager,
                         onOpenTestInstructions = { testId -> navController.navigate(DishaRoutes.testRunner(testId)) },
                         onOpenAttemptResult = { attemptId -> navController.navigate(DishaRoutes.testResult(attemptId)) },
                     )

@@ -23,9 +23,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.disha.app.data.ads.AdPolicyManager
+import com.disha.app.data.ads.AppSurface
 import com.disha.app.domain.model.MockTestCategory
 import com.disha.app.domain.model.MockTestModel
 import com.disha.app.domain.scoring.RpscScoringEngine
+import com.disha.app.ui.components.AdMobBannerBar
 import com.disha.app.ui.designsystem.DishaTheme
 import com.disha.app.ui.designsystem.DoodleKind
 import com.disha.app.ui.designsystem.IllustratedEmptyState
@@ -43,6 +46,7 @@ import com.disha.app.ui.state.DishaAppUiState
 @Composable
 fun TestsScreen(
     state: DishaAppUiState,
+    adPolicyManager: AdPolicyManager,
     onOpenTestInstructions: (String) -> Unit,
     onOpenAttemptResult: (String) -> Unit,
 ) {
@@ -67,7 +71,7 @@ fun TestsScreen(
             item {
                 NotebookSectionHeader(
                     title = "Mock Tests & Real-Exam Simulator",
-                    annotation = "Zero ads during exams · Auto-save enabled",
+                    annotation = "Zero ads inside exams · Auto-save enabled",
                     underlineColor = colors.amberHighlight,
                 )
             }
@@ -80,7 +84,7 @@ fun TestsScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     NotebookTab(
-                        label = "All (${state.mockTests.size})",
+                        label = "All",
                         selected = selectedCategory == null,
                         onClick = { selectedCategory = null },
                     )
@@ -98,7 +102,7 @@ fun TestsScreen(
                 item {
                     IllustratedEmptyState(
                         title = "No tests in this category",
-                        description = "Switch to All Tests or download additional Rajasthan packs from Profile.",
+                        description = "Switch to All Tests to browse available Rajasthan mock exams.",
                         doodle = DoodleKind.HOURGLASS,
                         actionLabel = "Show All Tests",
                         onActionClick = { selectedCategory = null },
@@ -117,6 +121,12 @@ fun TestsScreen(
                         onStartOrResume = { onOpenTestInstructions(test.id) },
                         onOpenResult = onOpenAttemptResult,
                     )
+                }
+            }
+
+            if (adPolicyManager.isBannerAllowed(AppSurface.TEST_LIST)) {
+                item {
+                    AdMobBannerBar()
                 }
             }
 

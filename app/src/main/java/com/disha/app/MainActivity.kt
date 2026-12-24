@@ -29,7 +29,11 @@ class MainActivity : ComponentActivity() {
             }
 
             DishaNotebookTheme(darkTheme = darkTheme) {
-                DishaAppRoot(viewModel = vm)
+                DishaAppRoot(
+                    viewModel = vm,
+                    initialOnboardingCompleted = app.hasCompletedOnboarding(),
+                    onMarkOnboardingCompleted = { app.markOnboardingCompleted() },
+                )
             }
         }
     }

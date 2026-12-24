@@ -1,15 +1,15 @@
 package com.disha.app.data.ads
 
 /**
- * Enforces Disha's non-intrusive AdMob monetization rules:
- * - Banner ads ONLY on Home and Practice hub surfaces.
- * - ZERO ads during Tests, Notes, Flashcards, Analytics, Search, Profile, or Admin workflows.
- * - Controlled post-test interstitial with strict cooldown and test-count throttling.
- * - Optional rewarded ad only when explicitly initiated by user.
+ * Enforces Disha's strict, policy-safe AdMob monetization rules:
+ * - Banner ads ONLY at the bottom of browse/list screens (Home, Practice subject list, Tests catalog).
+ * - ZERO ads inside active Mock Test runner, Quiz player, Notes reader, Flashcards, or post-quiz transitions.
+ * - ZERO post-quiz interstitial popups.
  */
 enum class AppSurface {
     HOME,
     PRACTICE,
+    PRACTICE_PLAYER,
     EXAMS,
     TEST_LIST,
     TEST_INSTRUCTIONS,
@@ -23,41 +23,22 @@ enum class AppSurface {
     ADMIN,
 }
 
-class AdPolicyManager(
-    private val interstitialCooldownMillis: Long = 15L * 60L * 1000L,
-    private val minCompletedTestsBetweenInterstitials: Int = 2,
-) {
-    private var lastInterstitialShownAtMillis: Long = 0L
-    private var completedTestsSinceLastInterstitial: Int = 0
+class AdPolicyManager {
 
     fun isBannerAllowed(surface: AppSurface): Boolean = when (surface) {
-        AppSurface.HOME, AppSurface.PRACTICE -> true
+        AppSurface.HOME,
+        AppSurface.PRACTICE,
+        AppSurface.TEST_LIST -> true
         else -> false
     }
 
-    fun isAnyAdAllowed(surface: AppSurface): Boolean = when (surface) {
-        AppSurface.TEST_INSTRUCTIONS,
-        AppSurface.TEST_RUNNER,
-        AppSurface.NOTES,
-        AppSurface.FLASHCARDS,
-        AppSurface.ADMIN -> false
-        else -> true
-    }
+    fun isAnyAdAllowed(surface: AppSurface): Boolean = isBannerAllowed(surface)
 
     fun recordMockTestCompleted() {
-        completedTestsSinceLastInterstitial++
+        // Post-quiz interstitials are intentionally disabled to preserve distraction-free study.
     }
 
-    fun shouldShowPostTestInterstitial(nowMillis: Long = System.currentTimeMillis()): Boolean {
-        if (completedTestsSinceLastInterstitial < minCompletedTestsBetweenInterstitials) return false
-        if (lastInterstitialShownAtMillis != 0L && (nowMillis - lastInterstitialShownAtMillis) < interstitialCooldownMillis) {
-            return false
-        }
-        return true
-    }
+    fun shouldShowPostTestInterstitial(nowMillis: Long = System.currentTimeMillis()): Boolean = false
 
-    fun markInterstitialShown(nowMillis: Long = System.currentTimeMillis()) {
-        lastInterstitialShownAtMillis = nowMillis
-        completedTestsSinceLastInterstitial = 0
-    }
+    fun markInterstitialShown(nowMillis: Long = System.currentTimeMillis()) = Unit
 }

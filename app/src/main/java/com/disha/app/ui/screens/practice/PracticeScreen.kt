@@ -10,17 +10,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,18 +34,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.disha.app.BuildConfig
 import com.disha.app.data.ads.AdPolicyManager
 import com.disha.app.data.ads.AppSurface
 import com.disha.app.domain.model.QuestionModel
 import com.disha.app.domain.model.QuestionResponseRecord
+import com.disha.app.domain.model.StudyCurriculumCatalog
 import com.disha.app.domain.model.StudyLanguage
 import com.disha.app.domain.scoring.RpscScoringEngine
-import com.disha.app.ui.designsystem.ChapterCard
+import com.disha.app.ui.components.AdMobBannerBar
 import com.disha.app.ui.designsystem.DishaTheme
 import com.disha.app.ui.designsystem.DoodleKind
-import com.disha.app.ui.designsystem.HandDrawnDivider
 import com.disha.app.ui.designsystem.IllustratedEmptyState
 import com.disha.app.ui.designsystem.InkBadge
 import com.disha.app.ui.designsystem.InkBadgeTone
@@ -58,20 +60,20 @@ import com.disha.app.ui.designsystem.SketchCard
 import com.disha.app.ui.designsystem.SketchCheckbox
 import com.disha.app.ui.designsystem.SketchIconButton
 import com.disha.app.ui.designsystem.SketchProgressBar
-import com.disha.app.ui.designsystem.SubjectCard
-import com.disha.app.ui.screens.home.NotebookAdBannerPlaceholder
 import com.disha.app.ui.state.DishaAppUiState
 import kotlinx.coroutines.delay
 
 /**
- * Practice Hub integrating Subject-wise, Chapter-wise, Topic-wise, Custom Sets,
- * Timed Quizzes, Mixed Sets, Bookmarks, and seamlessly woven Previous-Year Questions (PYQs).
+ * Structured Practice Hub: Subject (6 Rajasthan pillars) -> Topic -> Focused 10/20/25-question Sets.
+ * - Banner ad ONLY at the bottom of the browse/subject list.
+ * - ZERO ads inside the active quiz player or post-practice summary.
  */
 @Composable
 fun PracticeScreen(
     state: DishaAppUiState,
     adPolicyManager: AdPolicyManager,
     initialChapterId: String? = null,
+    initialPillarId: String? = null,
     initialBookmarkedOnly: Boolean = false,
     onToggleBookmark: (String, Boolean) -> Unit,
     onAddToFlashcards: (QuestionModel) -> Unit,
@@ -82,8 +84,8 @@ fun PracticeScreen(
     val colors = DishaTheme.colors
     val lang = state.preferences.language
 
-    var selectedSubjectId by remember { mutableStateOf<String?>(null) }
-    var pyqOnly by remember { mutableStateOf(false) }
+    var selectedPillarId by remember(initialPillarId) { mutableStateOf(initialPillarId) }
+    var setSize by remember { mutableIntStateOf(20) }
     var timedMode by remember { mutableStateOf(false) }
     var activeSessionTitle by remember { mutableStateOf<String?>(null) }
     var activeSessionQuestions by remember { mutableStateOf<List<QuestionModel>>(emptyList()) }
@@ -91,18 +93,19 @@ fun PracticeScreen(
     LaunchedEffect(initialChapterId, initialBookmarkedOnly, state.questions.size) {
         if (initialBookmarkedOnly) {
             val saved = state.questions.filter { it.isBookmarked }
-            activeSessionTitle = "Bookmarked Questions Revision"
-            activeSessionQuestions = saved
+            activeSessionTitle = "Saved Questions Revision"
+            activeSessionQuestions = saved.take(25)
         } else if (!initialChapterId.isNullOrBlank()) {
             val ch = state.chapters.firstOrNull { it.id == initialChapterId }
             val qs = state.questions.filter { it.chapterId == initialChapterId }
             if (qs.isNotEmpty()) {
-                activeSessionTitle = ch?.nameEn ?: "Chapter Practice"
-                activeSessionQuestions = qs
+                activeSessionTitle = ch?.localizedName(lang) ?: "Topic Practice"
+                activeSessionQuestions = qs.take(setSize)
             }
         }
     }
 
+    // Strictly ad-free quiz player
     if (activeSessionTitle != null) {
         PracticeRunnerView(
             title = activeSessionTitle!!,
@@ -128,11 +131,13 @@ fun PracticeScreen(
         return
     }
 
-    val filteredQuestions = remember(state.questions, pyqOnly) {
-        if (pyqOnly) state.questions.filter { it.isPyq } else state.questions
+    val questionsByPillar = remember(state.questions) {
+        state.questions.groupBy { StudyCurriculumCatalog.pillarIdForQuestion(it) }
     }
-    val chapterAccMap = state.chapterPerformances.associateBy { it.chapterId }
-    val subjectAccMap = state.subjectPerformances.associateBy { it.subjectId }
+    val attemptedIds = remember(state.attempts) {
+        state.attempts.flatMap { it.responses }.filter { it.selectedOptionIndex != null }.map { it.questionId }.toSet()
+    }
+    val activePillar = StudyCurriculumCatalog.pillars.firstOrNull { it.id == selectedPillarId }
 
     PaperBackground(pattern = PaperPattern.RULED) {
         LazyColumn(
@@ -142,49 +147,82 @@ fun PracticeScreen(
         ) {
             item {
                 NotebookSectionHeader(
-                    title = "Practice & Integrated PYQs",
-                    annotation = state.selectedExam?.nameEn ?: "Rajasthan Question Bank",
+                    title = if (activePillar == null) "Subject-wise Practice" else activePillar.localizedTitle(lang),
+                    annotation = if (activePillar == null) {
+                        "Choose a subject to practice focused sets with व्याख्या"
+                    } else {
+                        "Pick a topic & set size (10, 20, or 25 questions)"
+                    },
+                    actionLabel = if (activePillar != null) "All Subjects" else "Saved",
+                    onActionClick = {
+                        if (activePillar != null) {
+                            selectedPillarId = null
+                        } else {
+                            activeSessionTitle = "Saved Questions Revision"
+                            activeSessionQuestions = state.questions.filter { it.isBookmarked }.take(setSize)
+                        }
+                    },
                     underlineColor = colors.blueInk,
                 )
             }
 
-            // Integrated PYQ filter & quick modes (NO separate PYQ tab!)
+            // Focused Set Size selector + quick sprint bar
             item {
                 SketchCard(
                     seed = 301,
                     backgroundColor = colors.tintPeach,
-                    borderColor = colors.coralPrimary.copy(alpha = 0.4f),
+                    borderColor = colors.coralPrimary.copy(alpha = 0.35f),
                     accentStripColor = colors.coralPrimary,
+                    contentPadding = PaddingValues(14.dp),
                 ) {
-                    Text(
-                        text = "Custom Practice Workbench",
-                        style = DishaTheme.typography.cardTitle,
-                        color = colors.inkPrimary,
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    SketchCheckbox(
-                        checked = pyqOnly,
-                        onCheckedChange = { pyqOnly = it },
-                        label = "Previous-Year Questions (PYQ) Only (${state.questions.count { it.isPyq }} tagged)",
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Quiz Set Length",
+                            style = DishaTheme.typography.cardTitle,
+                            color = colors.inkPrimary,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(10, 20, 25).forEach { count ->
+                                NotebookTab(
+                                    label = "$count Qs",
+                                    selected = setSize == count,
+                                    onClick = { setSize = count },
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
                     SketchCheckbox(
                         checked = timedMode,
                         onCheckedChange = { timedMode = it },
-                        label = "Timed Sprint Mode (60 sec / question)",
+                        label = "Timed Quiz Mode (60 sec / question)",
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        val pool = if (activePillar != null) {
+                            questionsByPillar[activePillar.id].orEmpty()
+                        } else {
+                            state.questions
+                        }
                         SketchButton(
-                            text = if (pyqOnly) "Start PYQ Mix" else "Mixed Set (${filteredQuestions.size})",
+                            text = if (activePillar != null) "Quick ${activePillar.titleHi} Set ($setSize Qs)" else "Quick Mix ($setSize Qs)",
                             leadingIcon = if (timedMode) Icons.Rounded.Timer else Icons.Rounded.Shuffle,
                             variant = SketchButtonVariant.CORAL,
-                            enabled = filteredQuestions.isNotEmpty(),
+                            enabled = pool.isNotEmpty(),
                             onClick = {
-                                activeSessionTitle = if (pyqOnly) "Rajasthan PYQ Mixed Practice" else "Mixed Rajasthan Practice Set"
-                                activeSessionQuestions = filteredQuestions.shuffled().take(10)
+                                activeSessionTitle = if (activePillar != null) {
+                                    "${activePillar.localizedTitle(lang)} · Quick Set"
+                                } else {
+                                    "Rajasthan GK Mixed Quiz"
+                                }
+                                activeSessionQuestions = pool.shuffled().take(setSize)
                             },
                             modifier = Modifier.weight(1f),
                         )
@@ -198,109 +236,174 @@ fun PracticeScreen(
                 }
             }
 
-            // Quick Mode Tabs: All Subjects vs Specific Subject
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    NotebookTab(
-                        label = "All Subjects",
-                        selected = selectedSubjectId == null,
-                        onClick = { selectedSubjectId = null },
-                    )
-                    state.subjects.forEach { subj ->
-                        NotebookTab(
-                            label = subj.nameEn.substringBefore(","),
-                            selected = selectedSubjectId == subj.id,
-                            onClick = { selectedSubjectId = subj.id },
-                        )
-                    }
-                }
-            }
+            if (activePillar == null) {
+                // Level 1: Clean 6-Subject Rajasthan Pillar List (No cluttered raw counts!)
+                items(StudyCurriculumCatalog.pillars, key = { it.id }) { pillar ->
+                    val pillarQs = questionsByPillar[pillar.id].orEmpty()
+                    val practicedCount = pillarQs.count { it.id in attemptedIds }
+                    val progress = if (pillarQs.isEmpty()) 0f else (practicedCount.toFloat() / pillarQs.size.toFloat()).coerceIn(0f, 1f)
+                    val topicsCount = StudyCurriculumCatalog.groupIntoTopics(pillar, pillarQs) { it.chapterId }.size
 
-            if (selectedSubjectId == null) {
-                // Subject cards overview
-                item {
-                    NotebookSectionHeader(
-                        title = "Subjects",
-                        annotation = "Tap a subject to drill into chapters & topics",
-                        actionLabel = "Saved (${state.questions.count { it.isBookmarked }})",
-                        onActionClick = {
-                            activeSessionTitle = "Bookmarked Questions Revision"
-                            activeSessionQuestions = state.questions.filter { it.isBookmarked }
-                        },
-                    )
-                }
-                items(state.subjects, key = { it.id }) { subject ->
-                    val subjQs = filteredQuestions.filter { it.subjectId == subject.id }
-                    val subjPyqs = subjQs.count { it.isPyq }
-                    val perf = subjectAccMap[subject.id]
-                    SubjectCard(
-                        title = subject.localizedName(lang),
-                        subtitle = subject.description,
-                        questionCount = subjQs.size,
-                        pyqCount = subjPyqs,
-                        progress = ((perf?.accuracyPercent ?: 0.0) / 100.0).toFloat(),
-                        onClick = { selectedSubjectId = subject.id },
-                    )
-                }
-            } else {
-                // Chapter & Topic drill-down for chosen subject
-                val activeSubject = state.subjects.firstOrNull { it.id == selectedSubjectId }
-                val subjectChapters = state.chapters.filter { it.subjectId == selectedSubjectId }
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                    SketchCard(
+                        seed = pillar.id.hashCode(),
+                        onClick = { selectedPillarId = pillar.id },
+                        contentPadding = PaddingValues(14.dp),
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = activeSubject?.localizedName(lang) ?: "Chapters",
-                                style = DishaTheme.typography.sectionHeader,
-                                color = colors.inkPrimary,
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(
+                                imageVector = pillar.icon,
+                                contentDescription = pillar.titleEn,
+                                tint = colors.coralPrimary,
+                                modifier = Modifier.size(28.dp),
                             )
-                            Text(
-                                text = "${subjectChapters.size} chapters · Tap any chapter to start",
-                                style = DishaTheme.typography.bodySmall,
-                                color = colors.inkSecondary,
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = pillar.localizedTitle(lang),
+                                    style = DishaTheme.typography.cardTitle,
+                                    color = colors.inkPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = pillar.subtitle,
+                                    style = DishaTheme.typography.bodySmall,
+                                    color = colors.inkSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                contentDescription = "Open ${pillar.titleEn}",
+                                tint = colors.blueInk,
+                                modifier = Modifier.size(20.dp),
                             )
                         }
-                        SketchButton(
-                            text = "All Subjects",
-                            variant = SketchButtonVariant.GHOST,
-                            onClick = { selectedSubjectId = null },
-                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = if (topicsCount > 0) "$topicsCount topic modules" else "Ready to practice",
+                                style = DishaTheme.typography.badge,
+                                color = colors.inkTertiary,
+                            )
+                            Text(
+                                text = "${(progress * 100).toInt()}% practiced",
+                                style = DishaTheme.typography.badge,
+                                color = colors.blueInk,
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        SketchProgressBar(progress = progress, seed = pillar.id.hashCode())
                     }
                 }
-                items(subjectChapters, key = { it.id }) { chapter ->
-                    val chQs = filteredQuestions.filter { it.chapterId == chapter.id }
-                    val chPyqs = chQs.count { it.isPyq }
-                    val matchingNote = state.notes.firstOrNull { it.chapterId == chapter.id }
-                    ChapterCard(
-                        title = chapter.localizedName(lang),
-                        topicSummary = chapter.topics.joinToString(" · "),
-                        questionCount = chQs.size,
-                        pyqCount = chPyqs,
-                        accuracyPercent = chapterAccMap[chapter.id]?.accuracyPercent,
-                        onPracticeClick = {
-                            activeSessionTitle = chapter.localizedName(lang)
-                            activeSessionQuestions = chQs
-                        },
-                        onNotesClick = matchingNote?.let { note -> { onOpenNote(note.id) } },
-                    )
+            } else {
+                // Level 2: Topic Cards -> Bite-sized numbered 10/20/25-question sets
+                val pillarQs = questionsByPillar[activePillar.id].orEmpty()
+                val topicBuckets = StudyCurriculumCatalog.groupIntoTopics(activePillar, pillarQs) { it.chapterId }
+
+                if (topicBuckets.isEmpty()) {
+                    item {
+                        IllustratedEmptyState(
+                            title = "Preparing this subject",
+                            description = "Questions for ${activePillar.localizedTitle(lang)} are syncing in the background.",
+                            doodle = DoodleKind.OPEN_NOTEBOOK,
+                            actionLabel = "All Subjects",
+                            onActionClick = { selectedPillarId = null },
+                        )
+                    }
+                } else {
+                    items(topicBuckets, key = { it.topicId }) { bucket ->
+                        val practicedInTopic = bucket.items.count { it.id in attemptedIds }
+                        val progress = if (bucket.items.isEmpty()) 0f else (practicedInTopic.toFloat() / bucket.items.size.toFloat()).coerceIn(0f, 1f)
+                        val chunkedSets = bucket.items.chunked(setSize)
+                        val matchingNote = state.notes.firstOrNull { n ->
+                            StudyCurriculumCatalog.pillarIdForNote(n) == activePillar.id &&
+                                bucket.items.firstOrNull()?.chapterId == n.chapterId
+                        }
+
+                        SketchCard(
+                            seed = bucket.topicId.hashCode(),
+                            contentPadding = PaddingValues(14.dp),
+                        ) {
+                            Text(
+                                text = bucket.localizedTitle(lang),
+                                style = DishaTheme.typography.cardTitle,
+                                color = colors.inkPrimary,
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            SketchProgressBar(
+                                progress = progress,
+                                fillColor = colors.successGreen,
+                                height = 8.dp,
+                                seed = bucket.topicId.hashCode(),
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            // Focused numbered practice sets (Set 1, Set 2, ...) so huge banks are bite-sized
+                            if (chunkedSets.size > 1) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    chunkedSets.take(12).forEachIndexed { idx, setQuestions ->
+                                        NotebookTab(
+                                            label = "Set ${idx + 1}",
+                                            selected = false,
+                                            onClick = {
+                                                activeSessionTitle = "${bucket.titleHi} · Set ${idx + 1}"
+                                                activeSessionQuestions = setQuestions
+                                            },
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(10.dp))
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                SketchButton(
+                                    text = "Practice ($setSize Qs)",
+                                    leadingIcon = Icons.Rounded.PlayArrow,
+                                    variant = SketchButtonVariant.PRIMARY,
+                                    onClick = {
+                                        activeSessionTitle = bucket.localizedTitle(lang)
+                                        val unattempted = bucket.items.filter { it.id !in attemptedIds }
+                                        activeSessionQuestions = (if (unattempted.size >= setSize) unattempted else bucket.items)
+                                            .shuffled()
+                                            .take(setSize)
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (matchingNote != null) {
+                                    SketchButton(
+                                        text = "Notes",
+                                        variant = SketchButtonVariant.SECONDARY,
+                                        onClick = { onOpenNote(matchingNote.id) },
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
+            // Real AdMob Banner ONLY at the bottom of Practice browse list (never in quiz player)
             if (adPolicyManager.isBannerAllowed(AppSurface.PRACTICE)) {
                 item {
-                    NotebookAdBannerPlaceholder(
-                        surfaceLabel = "Practice Hub",
-                        adUnitId = BuildConfig.ADMOB_BANNER_UNIT_ID,
-                    )
+                    AdMobBannerBar()
                 }
             }
 
@@ -344,7 +447,7 @@ private fun PracticeRunnerView(
             ) {
                 IllustratedEmptyState(
                     title = "No questions in this selection",
-                    description = "Try disabling the PYQ-only filter or bookmarking questions first.",
+                    description = "Save questions during practice or pick a subject module to get started.",
                     doodle = DoodleKind.OPEN_NOTEBOOK,
                     actionLabel = "Back to Practice",
                     onActionClick = onExit,
@@ -391,7 +494,7 @@ private fun PracticeRunnerView(
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "Recorded into your real preparation analytics.",
+                            text = "Recorded into your preparation analytics.",
                             style = DishaTheme.typography.bodySmall,
                             color = colors.inkSecondary,
                         )
@@ -399,7 +502,7 @@ private fun PracticeRunnerView(
                 }
                 item {
                     SketchButton(
-                        text = "Done · Back to Practice Hub",
+                        text = "Done · Back to Practice",
                         variant = SketchButtonVariant.PRIMARY,
                         onClick = onExit,
                         modifier = Modifier.fillMaxWidth(),
@@ -436,6 +539,7 @@ private fun PracticeRunnerView(
                             style = DishaTheme.typography.cardTitle,
                             color = colors.inkPrimary,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         val timerLabel = if (timedMode) {
                             val totalLimit = questions.size * 60
@@ -561,7 +665,7 @@ private fun PracticeRunnerView(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             InkBadge(
-                                text = if (isRight) "Correct (+2.00)" else "Incorrect (-0.67)",
+                                text = if (isRight) "Correct (+2.00) · व्याख्या" else "Incorrect (-0.67) · व्याख्या",
                                 tone = if (isRight) InkBadgeTone.SUCCESS else InkBadgeTone.DANGER,
                             )
                             SketchButton(

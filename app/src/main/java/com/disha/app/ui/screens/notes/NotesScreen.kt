@@ -1,6 +1,5 @@
 package com.disha.app.ui.screens.notes
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -10,26 +9,32 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.disha.app.domain.model.StudyCurriculumCatalog
 import com.disha.app.domain.model.StudyNoteModel
 import com.disha.app.ui.designsystem.DishaTheme
 import com.disha.app.ui.designsystem.DoodleKind
@@ -49,9 +54,15 @@ import com.disha.app.ui.designsystem.SketchProgressBar
 import com.disha.app.ui.designsystem.SketchTextField
 import com.disha.app.ui.state.DishaAppUiState
 
+private enum class NotesShelfMode {
+    LIBRARY,
+    SAVED,
+    PERSONAL,
+}
+
 /**
- * Notebook-inspired study notes reader & personal notes shelf.
- * Strictly ad-free. Supports adjustable font size, bilingual rendering, bookmarks, highlights, and offline reading progress.
+ * Structured Subject -> Expandable Topic Chapter notes shelf & distraction-free reader.
+ * Strictly ad-free. Never dumps 1,000+ notes into a single flat list.
  */
 @Composable
 fun NotesScreen(
@@ -67,8 +78,10 @@ fun NotesScreen(
     val colors = DishaTheme.colors
     val lang = state.preferences.language
 
-    var selectedSubjectId by remember { mutableStateOf<String?>(null) }
-    var showBookmarkedOnly by remember { mutableStateOf(false) }
+    var shelfMode by remember { mutableStateOf(NotesShelfMode.LIBRARY) }
+    var expandedPillarId by remember { mutableStateOf<String?>(null) }
+    var selectedTopicId by remember { mutableStateOf<String?>(null) }
+    var visibleLimit by remember(selectedTopicId, shelfMode) { mutableIntStateOf(20) }
     var showComposer by remember { mutableStateOf(false) }
     var openedNoteId by remember { mutableStateOf<String?>(initialNoteId) }
 
@@ -93,14 +106,9 @@ fun NotesScreen(
         return
     }
 
-    val filteredNotes = remember(state.notes, selectedSubjectId, showBookmarkedOnly) {
-        state.notes.filter { note ->
-            val subjOk = selectedSubjectId == null || note.subjectId == selectedSubjectId
-            val bmOk = !showBookmarkedOnly || note.isBookmarked
-            subjOk && bmOk
-        }
+    val libraryNotesByPillar = remember(state.notes) {
+        state.notes.filter { !it.isPersonalNote }.groupBy { StudyCurriculumCatalog.pillarIdForNote(it) }
     }
-
     var newTitle by remember { mutableStateOf("") }
     var newContent by remember { mutableStateOf("") }
 
@@ -112,8 +120,8 @@ fun NotesScreen(
         ) {
             item {
                 NotebookSectionHeader(
-                    title = "Study Notebook & Notes",
-                    annotation = "Ad-free offline reading · Bilingual Hindi + English",
+                    title = "Study Notes",
+                    annotation = "Ad-free offline reading · Organized by subject & chapter",
                     actionLabel = if (showComposer) "Close" else "+ My Note",
                     onActionClick = { showComposer = !showComposer },
                     underlineColor = colors.blueInk,
@@ -151,7 +159,7 @@ fun NotesScreen(
                             variant = SketchButtonVariant.ACCENT,
                             enabled = newTitle.isNotBlank() && newContent.isNotBlank(),
                             onClick = {
-                                val defaultSubj = selectedSubjectId ?: state.subjects.firstOrNull()?.id ?: "raj-history"
+                                val defaultSubj = state.subjects.firstOrNull()?.id ?: "raj-history"
                                 val defaultCh = state.chapters.firstOrNull { it.subjectId == defaultSubj }?.id ?: "ch-mewar-marwar"
                                 onSavePersonalNote(
                                     state.preferences.selectedExamId,
@@ -163,6 +171,7 @@ fun NotesScreen(
                                 newTitle = ""
                                 newContent = ""
                                 showComposer = false
+                                shelfMode = NotesShelfMode.PERSONAL
                             },
                         )
                     }
@@ -171,115 +180,312 @@ fun NotesScreen(
 
             item {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     NotebookTab(
-                        label = "All (${state.notes.size})",
-                        selected = selectedSubjectId == null && !showBookmarkedOnly,
+                        label = "Subjects",
+                        selected = shelfMode == NotesShelfMode.LIBRARY,
                         onClick = {
-                            selectedSubjectId = null
-                            showBookmarkedOnly = false
+                            shelfMode = NotesShelfMode.LIBRARY
+                            selectedTopicId = null
                         },
                     )
                     NotebookTab(
-                        label = "Bookmarked",
-                        selected = showBookmarkedOnly,
-                        onClick = { showBookmarkedOnly = !showBookmarkedOnly },
+                        label = "Saved",
+                        selected = shelfMode == NotesShelfMode.SAVED,
+                        onClick = {
+                            shelfMode = NotesShelfMode.SAVED
+                            selectedTopicId = null
+                        },
                     )
-                    state.subjects.forEach { subj ->
-                        NotebookTab(
-                            label = subj.nameEn.substringBefore(","),
-                            selected = selectedSubjectId == subj.id && !showBookmarkedOnly,
-                            onClick = {
-                                showBookmarkedOnly = false
-                                selectedSubjectId = subj.id
-                            },
-                        )
-                    }
+                    NotebookTab(
+                        label = "My Notes",
+                        selected = shelfMode == NotesShelfMode.PERSONAL,
+                        onClick = {
+                            shelfMode = NotesShelfMode.PERSONAL
+                            selectedTopicId = null
+                        },
+                    )
                 }
             }
 
-            if (filteredNotes.isEmpty()) {
-                item {
-                    IllustratedEmptyState(
-                        title = "No notebook pages found",
-                        description = "Clear filters or tap '+ My Note' to write your own offline study sheet.",
-                        doodle = DoodleKind.OPEN_NOTEBOOK,
-                        actionLabel = "Show All Notes",
-                        onActionClick = {
-                            selectedSubjectId = null
-                            showBookmarkedOnly = false
-                        },
-                    )
-                }
-            } else {
-                items(filteredNotes, key = { it.id }) { note ->
-                    SketchCard(
-                        seed = note.id.hashCode(),
-                        accentStripColor = if (note.isPersonalNote) colors.amberHighlight else colors.blueInk,
-                        onClick = { openedNoteId = note.id },
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Top,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    InkBadge(
-                                        text = if (note.isPersonalNote) "My Note" else note.topic,
-                                        tone = if (note.isPersonalNote) InkBadgeTone.AMBER else InkBadgeTone.BLUE_INK,
-                                    )
-                                    if (note.isOfflineAvailable) {
-                                        InkBadge(text = "Offline", tone = InkBadgeTone.SUCCESS)
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = note.localizedTitle(lang),
-                                    style = DishaTheme.typography.cardTitle,
-                                    color = colors.inkPrimary,
-                                )
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            when (shelfMode) {
+                NotesShelfMode.LIBRARY -> {
+                    val activePillar = StudyCurriculumCatalog.pillars.firstOrNull { it.id == expandedPillarId }
+                    val activeTopic = if (activePillar != null && selectedTopicId != null) {
+                        StudyCurriculumCatalog
+                            .groupIntoTopics(activePillar, libraryNotesByPillar[activePillar.id].orEmpty()) { it.chapterId }
+                            .firstOrNull { it.topicId == selectedTopicId }
+                    } else null
+
+                    if (activeTopic != null && activePillar != null) {
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
                                 SketchIconButton(
-                                    icon = if (note.isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                                    contentDescription = "Bookmark note",
-                                    selected = note.isBookmarked,
-                                    onClick = { onToggleNoteBookmark(note.id, note.isBookmarked) },
+                                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = "Back to subjects",
+                                    onClick = { selectedTopicId = null },
                                 )
-                                if (note.isPersonalNote) {
-                                    SketchIconButton(
-                                        icon = Icons.Rounded.Delete,
-                                        contentDescription = "Delete personal note",
-                                        tint = colors.correctionRed,
-                                        onClick = { onDeletePersonalNote(note.id) },
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = activePillar.localizedTitle(lang),
+                                        style = DishaTheme.typography.badge,
+                                        color = colors.blueInk,
+                                    )
+                                    Text(
+                                        text = activeTopic.localizedTitle(lang),
+                                        style = DishaTheme.typography.cardTitle,
+                                        color = colors.inkPrimary,
                                     )
                                 }
                             }
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = note.localizedContent(lang).take(130) + "…",
-                            style = DishaTheme.typography.bodySmall,
-                            color = colors.inkSecondary,
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        SketchProgressBar(
-                            progress = note.readingProgress,
-                            fillColor = colors.successGreen,
-                            height = 9.dp,
-                            seed = note.id.hashCode(),
-                        )
+
+                        val shownNotes = activeTopic.items.take(visibleLimit)
+                        items(shownNotes, key = { it.id }) { note ->
+                            NoteSummaryRowCard(
+                                note = note,
+                                lang = lang,
+                                onOpen = { openedNoteId = note.id },
+                                onToggleBookmark = { onToggleNoteBookmark(note.id, note.isBookmarked) },
+                                onDelete = null,
+                            )
+                        }
+
+                        if (activeTopic.items.size > visibleLimit) {
+                            item {
+                                SketchButton(
+                                    text = "Show More Chapters (${activeTopic.items.size - visibleLimit} remaining)",
+                                    variant = SketchButtonVariant.SECONDARY,
+                                    onClick = { visibleLimit += 25 },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                    } else {
+                        // Clean expandable Subject -> Topic Chapter tree
+                        items(StudyCurriculumCatalog.pillars, key = { it.id }) { pillar ->
+                            val pillarNotes = libraryNotesByPillar[pillar.id].orEmpty()
+                            val topicBuckets = StudyCurriculumCatalog.groupIntoTopics(pillar, pillarNotes) { it.chapterId }
+                            val isExpanded = expandedPillarId == pillar.id
+                            val avgProgress = if (pillarNotes.isEmpty()) 0f else {
+                                pillarNotes.map { it.readingProgress }.average().toFloat().coerceIn(0f, 1f)
+                            }
+
+                            SketchCard(
+                                seed = pillar.id.hashCode(),
+                                backgroundColor = if (isExpanded) colors.paperHighlight else colors.paperSurface,
+                                onClick = { expandedPillarId = if (isExpanded) null else pillar.id },
+                                contentPadding = PaddingValues(14.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = pillar.icon,
+                                        contentDescription = pillar.titleEn,
+                                        tint = colors.blueInk,
+                                        modifier = Modifier.size(26.dp),
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = pillar.localizedTitle(lang),
+                                            style = DishaTheme.typography.cardTitle,
+                                            color = colors.inkPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = pillar.subtitle,
+                                            style = DishaTheme.typography.bodySmall,
+                                            color = colors.inkSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        contentDescription = if (isExpanded) "Collapse" else "Expand",
+                                        tint = colors.inkSecondary,
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(8.dp))
+                                SketchProgressBar(
+                                    progress = avgProgress,
+                                    fillColor = colors.successGreen,
+                                    height = 7.dp,
+                                    seed = pillar.id.hashCode(),
+                                )
+
+                                if (isExpanded) {
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    HandDrawnDivider(seed = pillar.id.hashCode() + 1)
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    if (topicBuckets.isEmpty()) {
+                                        Text(
+                                            text = "Notes for this subject are syncing in the background.",
+                                            style = DishaTheme.typography.bodySmall,
+                                            color = colors.inkSecondary,
+                                        )
+                                    } else {
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            topicBuckets.forEach { bucket ->
+                                                val readCount = bucket.items.count { it.readingProgress >= 0.99f }
+                                                val topicProgress = if (bucket.items.isEmpty()) 0f else {
+                                                    readCount.toFloat() / bucket.items.size.toFloat()
+                                                }
+                                                SketchCard(
+                                                    seed = bucket.topicId.hashCode(),
+                                                    backgroundColor = colors.paperSurface,
+                                                    elevated = false,
+                                                    contentPadding = PaddingValues(12.dp),
+                                                    onClick = { selectedTopicId = bucket.topicId },
+                                                ) {
+                                                    Text(
+                                                        text = bucket.localizedTitle(lang),
+                                                        style = DishaTheme.typography.label,
+                                                        color = colors.inkPrimary,
+                                                    )
+                                                    Spacer(modifier = Modifier.height(4.dp))
+                                                    Text(
+                                                        text = "${(topicProgress * 100).toInt()}% completed · Tap to read chapters",
+                                                        style = DishaTheme.typography.bodySmall,
+                                                        color = colors.inkSecondary,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                NotesShelfMode.SAVED -> {
+                    val saved = state.notes.filter { it.isBookmarked }
+                    if (saved.isEmpty()) {
+                        item {
+                            IllustratedEmptyState(
+                                title = "No saved notes yet",
+                                description = "Tap the bookmark icon on any chapter note to keep it handy here for quick revision.",
+                                doodle = DoodleKind.OPEN_NOTEBOOK,
+                                actionLabel = "Browse Subjects",
+                                onActionClick = { shelfMode = NotesShelfMode.LIBRARY },
+                            )
+                        }
+                    } else {
+                        items(saved, key = { it.id }) { note ->
+                            NoteSummaryRowCard(
+                                note = note,
+                                lang = lang,
+                                onOpen = { openedNoteId = note.id },
+                                onToggleBookmark = { onToggleNoteBookmark(note.id, note.isBookmarked) },
+                                onDelete = if (note.isPersonalNote) ({ onDeletePersonalNote(note.id) }) else null,
+                            )
+                        }
+                    }
+                }
+
+                NotesShelfMode.PERSONAL -> {
+                    val personal = state.notes.filter { it.isPersonalNote }
+                    if (personal.isEmpty()) {
+                        item {
+                            IllustratedEmptyState(
+                                title = "Your personal notebook is empty",
+                                description = "Tap '+ My Note' to save your own Rajasthan GK tricks, dates, and mnemonics offline.",
+                                doodle = DoodleKind.OPEN_NOTEBOOK,
+                                actionLabel = "+ Write Note",
+                                onActionClick = { showComposer = true },
+                            )
+                        }
+                    } else {
+                        items(personal, key = { it.id }) { note ->
+                            NoteSummaryRowCard(
+                                note = note,
+                                lang = lang,
+                                onOpen = { openedNoteId = note.id },
+                                onToggleBookmark = { onToggleNoteBookmark(note.id, note.isBookmarked) },
+                                onDelete = { onDeletePersonalNote(note.id) },
+                            )
+                        }
                     }
                 }
             }
 
             item { Spacer(modifier = Modifier.height(12.dp)) }
         }
+    }
+}
+
+@Composable
+private fun NoteSummaryRowCard(
+    note: StudyNoteModel,
+    lang: com.disha.app.domain.model.StudyLanguage,
+    onOpen: () -> Unit,
+    onToggleBookmark: () -> Unit,
+    onDelete: (() -> Unit)?,
+) {
+    val colors = DishaTheme.colors
+    SketchCard(
+        seed = note.id.hashCode(),
+        accentStripColor = if (note.isPersonalNote) colors.amberHighlight else colors.blueInk,
+        onClick = onOpen,
+        contentPadding = PaddingValues(14.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Top,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = note.localizedTitle(lang),
+                    style = DishaTheme.typography.cardTitle,
+                    color = colors.inkPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = note.localizedContent(lang).replace("\n", " ").take(115) + "…",
+                    style = DishaTheme.typography.bodySmall,
+                    color = colors.inkSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                SketchIconButton(
+                    icon = if (note.isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                    contentDescription = "Bookmark note",
+                    selected = note.isBookmarked,
+                    onClick = onToggleBookmark,
+                )
+                if (onDelete != null) {
+                    SketchIconButton(
+                        icon = Icons.Rounded.Delete,
+                        contentDescription = "Delete personal note",
+                        tint = colors.correctionRed,
+                        onClick = onDelete,
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        SketchProgressBar(
+            progress = note.readingProgress,
+            fillColor = colors.successGreen,
+            height = 7.dp,
+            seed = note.id.hashCode(),
+        )
     }
 }
 
@@ -311,7 +517,7 @@ private fun NoteReaderView(
                 ) {
                     SketchIconButton(
                         icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back to notes list",
+                        contentDescription = "Back to notes",
                         onClick = onBack,
                     )
                     Column(modifier = Modifier.weight(1f)) {
@@ -377,7 +583,6 @@ private fun NoteReaderView(
                 }
             }
 
-            // Key Highlights Callout Sheet
             item {
                 SketchCard(
                     seed = 940,

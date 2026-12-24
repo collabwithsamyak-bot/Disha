@@ -1,11 +1,13 @@
 package com.disha.app
 
 import android.app.Application
+import android.content.Context
 import com.disha.app.data.local.DishaDatabase
 import com.disha.app.data.remote.CloudflareR2PackClient
 import com.disha.app.data.remote.SupabaseGateway
 import com.disha.app.data.repository.DishaRepository
 import com.disha.app.data.sync.ContentSyncWorker
+import com.google.android.gms.ads.MobileAds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -18,6 +20,16 @@ class DishaApplication : Application() {
     lateinit var repository: DishaRepository
         private set
 
+    private val onboardingPrefs by lazy {
+        getSharedPreferences("disha_onboarding_prefs", Context.MODE_PRIVATE)
+    }
+
+    fun hasCompletedOnboarding(): Boolean = onboardingPrefs.getBoolean("onboarding_done", false)
+
+    fun markOnboardingCompleted() {
+        onboardingPrefs.edit().putBoolean("onboarding_done", true).apply()
+    }
+
     override fun onCreate() {
         super.onCreate()
         val database = DishaDatabase.getInstance(this)
@@ -29,6 +41,7 @@ class DishaApplication : Application() {
         )
         appScope.launch {
             repository.ensureSeeded()
+            runCatching { MobileAds.initialize(this@DishaApplication) {} }
         }
         ContentSyncWorker.enqueueImmediateSync(this)
         ContentSyncWorker.schedulePeriodicSync(this)

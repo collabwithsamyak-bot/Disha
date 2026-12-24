@@ -81,7 +81,13 @@ android {
         buildConfigField("String", "R2_MANIFEST_BASE_URL", quoteForBuildConfig(r2ManifestBaseUrl))
         buildConfigField("String", "ADMIN_API_BASE_URL", quoteForBuildConfig(adminApiBaseUrl))
 
-        // Official Google AdMob sample test IDs for debug builds; production IDs supplied via gradle properties at release time
+        // Official Google AdMob sample test IDs for debug builds; production IDs supplied via local.properties / gradle properties / env
+        manifestPlaceholders["ADMOB_APP_ID"] = resolveConfigValue(
+            "ADMOB_APP_ID",
+            "disha.admobAppId",
+            "ADMOB_APP_ID",
+            "ca-app-pub-3940256099942544~3347511713",
+        )
         buildConfigField(
             "String",
             "ADMOB_BANNER_UNIT_ID",
