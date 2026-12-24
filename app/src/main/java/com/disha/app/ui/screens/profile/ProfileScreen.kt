@@ -14,7 +14,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -49,7 +48,6 @@ import androidx.compose.ui.platform.LocalUriHandler
 @Composable
 fun ProfileScreen(
     state: DishaAppUiState,
-    isSupabaseConfigured: Boolean,
     googleOAuthUrl: String?,
     onBack: () -> Unit,
     onUpdateName: (String) -> Unit,
@@ -61,7 +59,6 @@ fun ProfileScreen(
     onDownloadPack: (ContentPackModel) -> Unit,
     onSignIn: (String, String, String) -> Unit,
     onSignInAnonymously: (String) -> Unit,
-    onSyncNow: () -> Unit,
     onSignOut: () -> Unit,
     onToggleAdminRole: (Boolean) -> Unit,
     onOpenAdminStudio: () -> Unit,
@@ -106,20 +103,10 @@ fun ProfileScreen(
                 }
             }
 
-            // Profile & Supabase Account Sync
+            // Aspirant Identity & Seamless Account
             item {
                 SketchCard(seed = 601, backgroundColor = colors.paperHighlight) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("Aspirant Identity", style = DishaTheme.typography.cardTitle, color = colors.inkPrimary)
-                        InkBadge(
-                            text = if (isSupabaseConfigured) "Supabase Ready" else "Offline Room Mode",
-                            tone = if (isSupabaseConfigured) InkBadgeTone.SUCCESS else InkBadgeTone.NEUTRAL,
-                        )
-                    }
+                    Text("Aspirant Profile", style = DishaTheme.typography.cardTitle, color = colors.inkPrimary)
                     Spacer(modifier = Modifier.height(8.dp))
                     SketchTextField(
                         value = nameInput,
@@ -152,34 +139,31 @@ fun ProfileScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                InkBadge(text = "Signed In · ${prefs.role.name}", tone = InkBadgeTone.SUCCESS)
-                                Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = prefs.email.ifBlank { "Anonymous Study Session" },
+                                    text = prefs.email.ifBlank { "Guest Study Account" },
+                                    style = DishaTheme.typography.cardTitle,
+                                    color = colors.inkPrimary,
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Your tests, bookmarks, and notes stay backed up automatically.",
                                     style = DishaTheme.typography.bodySmall,
                                     color = colors.inkSecondary,
                                 )
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                SketchButton(
-                                    text = "Sync Now",
-                                    variant = SketchButtonVariant.SECONDARY,
-                                    onClick = onSyncNow,
-                                )
-                                SketchButton(
-                                    text = "Sign Out",
-                                    variant = SketchButtonVariant.DANGER,
-                                    onClick = onSignOut,
-                                )
-                            }
+                            SketchButton(
+                                text = "Sign Out",
+                                variant = SketchButtonVariant.DANGER,
+                                onClick = onSignOut,
+                            )
                         }
                     } else {
                         Text(
-                            text = "Supabase Cloud Sync (Email, Anonymous, or Google)",
-                            style = DishaTheme.typography.label,
+                            text = "Sign in to back up your mock tests, bookmarks, and streaks across devices",
+                            style = DishaTheme.typography.bodySmall,
                             color = colors.inkSecondary,
                         )
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
                         SketchTextField(
                             value = emailInput,
                             onValueChange = { emailInput = it },
@@ -199,7 +183,7 @@ fun ProfileScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             SketchButton(
-                                text = "Email Sign In",
+                                text = "Sign In",
                                 variant = SketchButtonVariant.CORAL,
                                 onClick = {
                                     onSignIn(emailInput, passwordInput, nameInput)
@@ -208,7 +192,7 @@ fun ProfileScreen(
                                 modifier = Modifier.weight(1f),
                             )
                             SketchButton(
-                                text = "Anonymous",
+                                text = "Continue as Guest",
                                 variant = SketchButtonVariant.SECONDARY,
                                 onClick = { onSignInAnonymously(nameInput) },
                                 modifier = Modifier.weight(1f),
@@ -217,7 +201,7 @@ fun ProfileScreen(
                         if (!googleOAuthUrl.isNullOrBlank()) {
                             Spacer(modifier = Modifier.height(8.dp))
                             SketchButton(
-                                text = "Continue with Google (Supabase OAuth)",
+                                text = "Continue with Google",
                                 variant = SketchButtonVariant.SECONDARY,
                                 onClick = { uriHandler.openUri(googleOAuthUrl) },
                                 modifier = Modifier.fillMaxWidth(),
@@ -289,11 +273,11 @@ fun ProfileScreen(
                 }
             }
 
-            // Offline Content Packs (Cloudflare R2 + SHA-256 verification)
+            // Study Library Packs (auto-cached in the background; optional on-demand download)
             item {
                 NotebookSectionHeader(
-                    title = "Offline Content Packs (R2)",
-                    annotation = "Compressed .json.gz packs with SHA-256 verification",
+                    title = "Rajasthan Study Library",
+                    annotation = "Automatically kept up to date for instant offline study",
                     underlineColor = colors.successGreen,
                 )
             }
@@ -310,21 +294,24 @@ fun ProfileScreen(
                             Text(pack.description, style = DishaTheme.typography.bodySmall, color = colors.inkSecondary)
                             Spacer(modifier = Modifier.height(6.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                InkBadge(text = "${pack.compressedSizeKb} KB", tone = InkBadgeTone.NEUTRAL)
                                 InkBadge(text = "${pack.questionCount} Qs · ${pack.noteCount} Notes", tone = InkBadgeTone.BLUE_INK)
-                                if (pack.isVerified) {
-                                    InkBadge(text = "SHA-256 Verified", tone = InkBadgeTone.SUCCESS)
+                                if (pack.isDownloaded) {
+                                    InkBadge(text = "Saved Offline", tone = InkBadgeTone.SUCCESS)
+                                } else {
+                                    InkBadge(text = "${pack.compressedSizeKb} KB", tone = InkBadgeTone.NEUTRAL)
                                 }
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    SketchButton(
-                        text = if (pack.isDownloaded) "Re-Verify & Sync Pack" else "Download Pack Offline",
-                        leadingIcon = if (pack.isVerified) Icons.Rounded.Verified else Icons.Rounded.CloudDownload,
-                        variant = if (pack.isDownloaded) SketchButtonVariant.SECONDARY else SketchButtonVariant.ACCENT,
-                        onClick = { onDownloadPack(pack) },
-                    )
+                    if (!pack.isDownloaded) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        SketchButton(
+                            text = "Download Now",
+                            leadingIcon = Icons.Rounded.CloudDownload,
+                            variant = SketchButtonVariant.ACCENT,
+                            onClick = { onDownloadPack(pack) },
+                        )
+                    }
                 }
             }
 

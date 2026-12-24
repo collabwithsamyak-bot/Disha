@@ -30,6 +30,7 @@ class DishaApplication : Application() {
         appScope.launch {
             repository.ensureSeeded()
         }
+        ContentSyncWorker.enqueueImmediateSync(this)
         ContentSyncWorker.schedulePeriodicSync(this)
     }
 }

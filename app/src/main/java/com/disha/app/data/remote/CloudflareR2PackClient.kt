@@ -2,6 +2,7 @@ package com.disha.app.data.remote
 
 import com.disha.app.data.local.SeedDataProvider
 import com.disha.app.domain.model.ContentPackModel
+import com.disha.app.domain.model.FlashcardModel
 import com.disha.app.domain.model.QuestionApprovalStatus
 import com.disha.app.domain.model.QuestionDifficulty
 import com.disha.app.domain.model.QuestionModel
@@ -26,6 +27,7 @@ data class DecodedContentPackPayload(
     val version: Int,
     val questions: List<QuestionModel>,
     val notes: List<StudyNoteModel>,
+    val flashcards: List<FlashcardModel> = emptyList(),
 )
 
 sealed interface PackDownloadResult {
@@ -122,9 +124,11 @@ class CloudflareR2PackClient(
     private fun tryFetchRemoteBytes(urlString: String): ByteArray? {
         return try {
             val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 3500
-                readTimeout = 4500
+                connectTimeout = 8000
+                readTimeout = 20000
                 requestMethod = "GET"
+                setRequestProperty("User-Agent", "Disha-Android/2.1.0")
+                setRequestProperty("Accept-Encoding", "identity")
             }
             if (conn.responseCode in 200..299) {
                 conn.inputStream.use { it.readBytes() }

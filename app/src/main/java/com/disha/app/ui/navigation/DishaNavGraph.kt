@@ -292,7 +292,6 @@ fun DishaAppRoot(viewModel: DishaViewModel) {
                 composable(DishaRoutes.PROFILE) {
                     ProfileScreen(
                         state = state,
-                        isSupabaseConfigured = viewModel.isSupabaseConfigured,
                         googleOAuthUrl = viewModel.googleOAuthUrl(),
                         onBack = { navController.popBackStack() },
                         onUpdateName = viewModel::updateDisplayName,
@@ -304,7 +303,6 @@ fun DishaAppRoot(viewModel: DishaViewModel) {
                         onDownloadPack = viewModel::downloadContentPack,
                         onSignIn = viewModel::signIn,
                         onSignInAnonymously = viewModel::signInAnonymously,
-                        onSyncNow = viewModel::syncCloudNow,
                         onSignOut = viewModel::signOut,
                         onToggleAdminRole = viewModel::toggleAdminEditorialRole,
                         onOpenAdminStudio = { navController.navigate(DishaRoutes.ADMIN) },

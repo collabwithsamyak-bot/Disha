@@ -293,6 +293,9 @@ class DishaRepository(
         if (result is PackDownloadResult.VerifiedSuccess) {
             db.questionDao().insertQuestionsIgnoreDuplicates(result.payload.questions.map { it.toEntity() })
             db.noteDao().upsertNotes(result.payload.notes.map { it.toEntity() })
+            if (result.payload.flashcards.isNotEmpty()) {
+                db.flashcardDao().upsertFlashcards(result.payload.flashcards.map { it.toEntity() })
+            }
             db.packDao().upsertPack(
                 pack.copy(
                     isDownloaded = true,
@@ -316,6 +319,7 @@ class DishaRepository(
                     role = res.role,
                 )
             }
+            runCatching { runBackgroundSync() }
         }
         return res
     }
@@ -331,6 +335,7 @@ class DishaRepository(
                     role = res.role,
                 )
             }
+            runCatching { runBackgroundSync() }
         }
         return res
     }
@@ -425,16 +430,20 @@ class DishaRepository(
             )
         }
 
-        // 1. Fetch approved Cloudflare R2 content pack manifests from Supabase (preserving local download flags)
+        // 1. Fetch approved Cloudflare Edge content pack manifests from Supabase and auto-sync pending packs
         val existingById = packsFlow.first().associateBy { it.packId }
         val remoteManifests = supabaseGateway.fetchApprovedPackManifests()
         if (remoteManifests.isNotEmpty()) {
             val merged = remoteManifests.map { remote ->
                 val local = existingById[remote.packId]
-                if (local != null && local.version == remote.version && local.isDownloaded) {
+                val isUpToDate = local != null &&
+                    local.version == remote.version &&
+                    local.sha256Checksum.equals(remote.sha256Checksum, ignoreCase = true) &&
+                    local.isDownloaded
+                if (isUpToDate) {
                     remote.copy(
                         isDownloaded = true,
-                        isVerified = local.isVerified,
+                        isVerified = local!!.isVerified,
                         lastSyncedAtMillis = local.lastSyncedAtMillis,
                     )
                 } else {
@@ -442,9 +451,14 @@ class DishaRepository(
                 }
             }
             db.packDao().upsertPacks(merged.map { it.toEntity() })
+
+            // Silently download and cache any new or updated approved packs for instant offline study
+            merged.filter { !it.isDownloaded }.forEach { pendingPack ->
+                runCatching { downloadAndVerifyPack(pendingPack) }
+            }
         }
 
-        // 2. Push user profile, recent attempts, bookmarks, and SM-2 flashcard states
+        // 2. Silently push user profile, recent attempts, bookmarks, and SM-2 flashcard states
         val prefs = db.userPrefsDao().getPreferences()?.toModel()
         val profileOk = prefs?.let { supabaseGateway.syncProfile(it) } ?: false
 

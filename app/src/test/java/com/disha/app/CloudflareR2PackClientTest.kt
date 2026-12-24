@@ -22,6 +22,7 @@ class CloudflareR2PackClientTest {
                 version = 1,
                 questions = SeedDataProvider.questions.take(2),
                 notes = SeedDataProvider.notes.take(1),
+                flashcards = SeedDataProvider.flashcards.take(2),
             )
             val compressed = client.compressPayload(payload)
             val checksum = client.computeSha256Hex(compressed)
@@ -32,6 +33,7 @@ class CloudflareR2PackClientTest {
             assertEquals("test-pack-v1", ok.payload.packId)
             assertEquals(2, ok.payload.questions.size)
             assertEquals(1, ok.payload.notes.size)
+            assertEquals(2, ok.payload.flashcards.size)
         } finally {
             tempDir.deleteRecursively()
         }

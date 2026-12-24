@@ -192,9 +192,6 @@ class DishaViewModel(
         }
     }
 
-    val isSupabaseConfigured: Boolean
-        get() = repository.isSupabaseConfigured
-
     fun googleOAuthUrl(): String? = repository.buildGoogleOAuthUrl()
 
     fun signIn(email: String, password: String, displayName: String) {
@@ -208,17 +205,6 @@ class DishaViewModel(
         viewModelScope.launch {
             val res = repository.signInAnonymously(displayName)
             _statusBanner.value = res.message
-        }
-    }
-
-    fun syncCloudNow() {
-        viewModelScope.launch {
-            val summary = repository.runBackgroundSync()
-            _statusBanner.value = if (!summary.supabaseConfigured) {
-                "Offline Room mode active. Add SUPABASE_URL & SUPABASE_ANON_KEY in local.properties to enable cloud sync."
-            } else {
-                "Supabase synced · ${summary.attemptsSynced} attempts, ${summary.manifestsFetched} R2 manifests checked."
-            }
         }
     }
 
@@ -334,12 +320,12 @@ class DishaViewModel(
         viewModelScope.launch {
             when (val res = repository.downloadAndVerifyPack(pack)) {
                 is PackDownloadResult.VerifiedSuccess -> {
-                    val sourceLabel = if (res.fromRemoteR2) "Cloudflare R2" else "verified offline staging bundle"
+                    val fcPart = if (res.payload.flashcards.isNotEmpty()) ", ${res.payload.flashcards.size} flashcards" else ""
                     _statusBanner.value =
-                        "Verified SHA-256 (${res.computedSha256.take(10)}…) · Installed ${res.payload.questions.size} Qs & ${res.payload.notes.size} notes from $sourceLabel."
+                        "Saved offline · ${res.payload.questions.size} questions, ${res.payload.notes.size} notes$fcPart added."
                 }
                 is PackDownloadResult.IntegrityMismatch -> {
-                    _statusBanner.value = "Pack rejected: SHA-256 checksum mismatch."
+                    _statusBanner.value = "Could not verify study pack. Please try again."
                 }
                 is PackDownloadResult.Failure -> {
                     _statusBanner.value = res.message
