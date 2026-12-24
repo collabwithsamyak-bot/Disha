@@ -17,3 +17,10 @@ google-services.json
 # Legacy Expo
 legacy-expo/node_modules/
 legacy-expo/.expo/
+
+# AI Content Agent scratch outputs & raw large drops
+scripts/__pycache__/
+agent/work/
+agent/inbox/*.pdf
+agent/inbox/*.json
+

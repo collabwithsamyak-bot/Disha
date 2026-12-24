@@ -1,0 +1,38 @@
+{
+  "exam_boards": [
+    {
+      "name": "RPSC Official Exam & Syllabus Portal",
+      "url": "https://rpsc.rajasthan.gov.in/syllabus",
+      "focus": "RPSC RAS Prelims, 1st Grade Lecturer, SI revised syllabus and exam pattern updates"
+    },
+    {
+      "name": "RPSC Previous Year Question Papers",
+      "url": "https://rpsc.rajasthan.gov.in/questionpapers",
+      "focus": "Latest multi-statement, assertion-reason, and match-the-following RPSC question formats"
+    },
+    {
+      "name": "RSSB Official Recruitment & Syllabus Portal",
+      "url": "https://rssb.rajasthan.gov.in/syllabus",
+      "focus": "RSSB CET (Graduation & 12th), Patwar, 3rd Grade Teacher (REET Mains) patterns"
+    },
+    {
+      "name": "RSSB Question Papers & Answer Keys",
+      "url": "https://rssb.rajasthan.gov.in/questionpaper",
+      "focus": "Recent Rajasthan GK question difficulty, fifth OMR option discipline, and current affairs framing"
+    }
+  ],
+  "baseline_2026_signals": [
+    "Rajasthan administrative structure (Dec 29, 2024 notification): 7 divisions (Jaipur, Jodhpur, Udaipur, Bikaner, Kota, Ajmer, Bharatpur) and 41 districts (3 newly announced divisions and 9 districts were abolished in Dec 2024).",
+    "RPSC 2026 Revised RAS Prelims Syllabus: Rajasthan Public Examination (Measures for Prevention of Unfair Means in Recruitment) Act 2022 added; Sports & Yoga removed from Prelims.",
+    "Modern RPSC/RSSB question styles heavily favor: (1) Multi-statement evaluation ('निम्नलिखित कथनों पर विचार कीजिए'), (2) Match-the-following ('सुमेलित कीजिए' List-I vs List-II), (3) Assertion-Reason ('अभिकथन A / कारण R'), (4) Chronological ordering ('कालक्रमानुसार व्यवस्थित करें'), and (5) 'NOT correctly matched' ('असुमेलित युग्म पहचानिए').",
+    "Economic Review 2025-26 & Rajasthan Budget 2026-27 highlights: Viksit Rajasthan@2047, Modified PKC-ERCP river-linking project, Rajasthan Renewable Energy Policy 2023, Mineral Policy 2024, Rising Rajasthan Global Investment Summit."
+  ],
+  "pack_rotation_order": [
+    "raj-bhugol-v1",
+    "raj-itihas-v1",
+    "raj-kala-sanskriti-v1",
+    "raj-arthvyavastha-v1",
+    "raj-rajvyavastha-v1",
+    "raj-samanya-gyan-v1"
+  ]
+}

@@ -1,0 +1,83 @@
+name: AI Rajasthan GK Content Agent
+
+on:
+  schedule:
+    # Runs every Sunday at 10:00 PM IST (16:30 UTC)
+    - cron: '30 16 * * 0'
+  workflow_dispatch:
+    inputs:
+      auto_publish:
+        description: 'Auto-publish validated packs to Cloudflare Edge & Supabase (false = stage approved=false)'
+        required: false
+        default: true
+        type: boolean
+      dry_run:
+        description: 'Dry run (audit & generate without writing to Cloudflare or Supabase)'
+        required: false
+        default: false
+        type: boolean
+      target_packs:
+        description: 'Pack IDs (comma-separated), "all", or blank for weekly 2-pack rotation'
+        required: false
+        default: ''
+        type: string
+      audit_batch_size:
+        description: 'Questions to audit & upgrade per pack'
+        required: false
+        default: '20'
+        type: string
+      new_questions_per_pack:
+        description: 'New bilingual MCQs to generate per pack'
+        required: false
+        default: '5'
+        type: string
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  ai-content-agent:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: 'scripts/requirements-agent.txt'
+
+      - name: Install agent dependencies
+        run: pip install -r scripts/requirements-agent.txt
+
+      - name: Run AI Content Agent unit tests
+        run: python3 -m unittest discover -s scripts -p "test_*.py" -v
+
+      - name: Run autonomous AI Rajasthan GK Content Agent
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-helium' }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          R2_MANIFEST_BASE_URL: ${{ secrets.R2_MANIFEST_BASE_URL || 'https://disha-content-packs.disha-exam.workers.dev' }}
+          AUTO_PUBLISH: ${{ github.event_name != 'workflow_dispatch' || inputs.auto_publish }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ARGS=(
+            "--audit-batch-size" "${{ github.event_name == 'workflow_dispatch' && inputs.audit_batch_size || '20' }}"
+            "--new-questions-per-pack" "${{ github.event_name == 'workflow_dispatch' && inputs.new_questions_per_pack || '5' }}"
+          )
+          if [ -n "${{ github.event_name == 'workflow_dispatch' && inputs.target_packs || '' }}" ]; then
+            ARGS+=("--target-packs" "${{ inputs.target_packs }}")
+          fi
+          if [ "${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}" = "true" ]; then
+            ARGS+=("--dry-run")
+          fi
+          python3 scripts/ai_content_agent.py "${ARGS[@]}"
