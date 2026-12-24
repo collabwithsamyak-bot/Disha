@@ -1,0 +1,14 @@
+# Copy relevant keys into your gitignored local.properties file.
+# Never commit real secrets to version control.
+
+sdk.dir=/opt/android-sdk
+
+# Supabase Project Configuration (optional — app works fully offline when empty)
+SUPABASE_URL=
+SUPABASE_ANON_KEY=
+
+# Cloudflare R2 Compressed Content Pack Manifest Base URL
+R2_MANIFEST_BASE_URL=https://packs.disha.app/v1
+
+# Isolated Admin Editorial Backend Endpoint
+ADMIN_API_BASE_URL=https://admin-api.disha.app/v1

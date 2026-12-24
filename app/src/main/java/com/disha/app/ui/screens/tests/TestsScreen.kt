@@ -1,0 +1,201 @@
+package com.disha.app.ui.screens.tests
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.disha.app.domain.model.MockTestCategory
+import com.disha.app.domain.model.MockTestModel
+import com.disha.app.domain.scoring.RpscScoringEngine
+import com.disha.app.ui.designsystem.DishaTheme
+import com.disha.app.ui.designsystem.DoodleKind
+import com.disha.app.ui.designsystem.IllustratedEmptyState
+import com.disha.app.ui.designsystem.InkBadge
+import com.disha.app.ui.designsystem.InkBadgeTone
+import com.disha.app.ui.designsystem.NotebookSectionHeader
+import com.disha.app.ui.designsystem.NotebookTab
+import com.disha.app.ui.designsystem.PaperBackground
+import com.disha.app.ui.designsystem.PaperPattern
+import com.disha.app.ui.designsystem.SketchButton
+import com.disha.app.ui.designsystem.SketchButtonVariant
+import com.disha.app.ui.designsystem.SketchCard
+import com.disha.app.ui.state.DishaAppUiState
+
+@Composable
+fun TestsScreen(
+    state: DishaAppUiState,
+    onOpenTestInstructions: (String) -> Unit,
+    onOpenAttemptResult: (String) -> Unit,
+) {
+    val colors = DishaTheme.colors
+    val lang = state.preferences.language
+    var selectedCategory by remember { mutableStateOf<MockTestCategory?>(null) }
+
+    val inProgressByTestId = state.inProgressTests.associateBy { it.testId }
+    val latestAttemptByTestId = state.attempts.groupBy { it.testId }.mapValues { it.value.first() }
+
+    val filteredTests = remember(state.mockTests, selectedCategory) {
+        if (selectedCategory == null) state.mockTests
+        else state.mockTests.filter { it.category == selectedCategory }
+    }
+
+    PaperBackground(pattern = PaperPattern.RULED) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            item {
+                NotebookSectionHeader(
+                    title = "Mock Tests & Real-Exam Simulator",
+                    annotation = "Zero ads during exams · Auto-save enabled",
+                    underlineColor = colors.amberHighlight,
+                )
+            }
+
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    NotebookTab(
+                        label = "All (${state.mockTests.size})",
+                        selected = selectedCategory == null,
+                        onClick = { selectedCategory = null },
+                    )
+                    MockTestCategory.entries.forEach { cat ->
+                        NotebookTab(
+                            label = cat.label,
+                            selected = selectedCategory == cat,
+                            onClick = { selectedCategory = cat },
+                        )
+                    }
+                }
+            }
+
+            if (filteredTests.isEmpty()) {
+                item {
+                    IllustratedEmptyState(
+                        title = "No tests in this category",
+                        description = "Switch to All Tests or download additional Rajasthan packs from Profile.",
+                        doodle = DoodleKind.HOURGLASS,
+                        actionLabel = "Show All Tests",
+                        onActionClick = { selectedCategory = null },
+                    )
+                }
+            } else {
+                items(filteredTests, key = { it.id }) { test ->
+                    MockTestCatalogCard(
+                        test = test,
+                        title = test.localizedTitle(lang),
+                        hasResume = inProgressByTestId.containsKey(test.id),
+                        latestScoreLabel = latestAttemptByTestId[test.id]?.let { att ->
+                            "Last: ${RpscScoringEngine.formatScore(att.score)}/${RpscScoringEngine.formatScore(att.maxScore)}"
+                        },
+                        latestAttemptId = latestAttemptByTestId[test.id]?.attemptId,
+                        onStartOrResume = { onOpenTestInstructions(test.id) },
+                        onOpenResult = onOpenAttemptResult,
+                    )
+                }
+            }
+
+            item { Spacer(modifier = Modifier.height(12.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun MockTestCatalogCard(
+    test: MockTestModel,
+    title: String,
+    hasResume: Boolean,
+    latestScoreLabel: String?,
+    latestAttemptId: String?,
+    onStartOrResume: () -> Unit,
+    onOpenResult: (String) -> Unit,
+) {
+    val colors = DishaTheme.colors
+    SketchCard(
+        seed = test.id.hashCode(),
+        backgroundColor = if (hasResume) colors.tintPeach else colors.paperSurface,
+        borderColor = if (hasResume) colors.coralPrimary.copy(alpha = 0.5f) else colors.inkStrokeSubtle,
+        accentStripColor = if (hasResume) colors.coralPrimary else colors.blueInk,
+        onClick = onStartOrResume,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            InkBadge(
+                text = test.category.label,
+                tone = if (test.isPyqPaper) InkBadgeTone.AMBER else InkBadgeTone.BLUE_INK,
+            )
+            if (hasResume) {
+                InkBadge(text = "In Progress", tone = InkBadgeTone.AMBER)
+            }
+            if (latestScoreLabel != null) {
+                InkBadge(text = latestScoreLabel, tone = InkBadgeTone.SUCCESS)
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = title,
+            style = DishaTheme.typography.cardTitle,
+            color = colors.inkPrimary,
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "${test.questionIds.size} Questions · ${test.durationMinutes} min · Marking: ${test.markingScheme.formattedSummary()}",
+            style = DishaTheme.typography.bodySmall,
+            color = colors.inkSecondary,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "Sections: ${test.sectionLabels.joinToString(" · ")}",
+            style = DishaTheme.typography.badge,
+            color = colors.inkTertiary,
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            SketchButton(
+                text = if (hasResume) "Resume Test" else if (latestAttemptId != null) "Re-attempt" else "Start Test",
+                leadingIcon = Icons.Rounded.PlayArrow,
+                variant = if (hasResume) SketchButtonVariant.CORAL else SketchButtonVariant.PRIMARY,
+                onClick = onStartOrResume,
+                modifier = Modifier.weight(1f),
+            )
+            if (latestAttemptId != null) {
+                SketchButton(
+                    text = "Analysis",
+                    variant = SketchButtonVariant.SECONDARY,
+                    onClick = { onOpenResult(latestAttemptId) },
+                )
+            }
+        }
+    }
+}

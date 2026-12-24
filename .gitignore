@@ -1,20 +1,19 @@
-# Expo / React Native
-node_modules/
-.expo/
-android/
-ios/
-dist/
-*.log
+# Gradle & Android
+.gradle/
+build/
+app/build/
+local.properties
+*.apk
+*.aab
+*.jks
+*.keystore
+google-services.json
 
 # IDE
 .idea/
-.vscode/
-*.swp
-*.swo
+*.iml
 .DS_Store
 
-# Build artifacts
-*.apk
-*.aab
-*.ipa
-.expo-shared/
+# Legacy Expo
+legacy-expo/node_modules/
+legacy-expo/.expo/

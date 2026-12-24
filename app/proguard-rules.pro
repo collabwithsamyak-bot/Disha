@@ -1,0 +1,4 @@
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+-keep class kotlinx.serialization.** { *; }
+-keepclassmembers class com.disha.app.domain.model.** { *; }
+-keepclassmembers class com.disha.app.data.local.entity.** { *; }
