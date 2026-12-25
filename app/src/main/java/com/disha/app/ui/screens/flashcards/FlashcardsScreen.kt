@@ -261,7 +261,17 @@ fun FlashcardsScreen(
                             )
                         } else {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                var lastSection: String? = null
                                 topicBuckets.forEach { bucket ->
+                                    val sectionLabel = bucket.localizedSection(lang)
+                                    if (sectionLabel != null && sectionLabel != lastSection) {
+                                        lastSection = sectionLabel
+                                        Text(
+                                            text = sectionLabel,
+                                            style = DishaTheme.typography.badge,
+                                            color = colors.reviewIndigo,
+                                        )
+                                    }
                                     val due = bucket.items.count { it.repetitions > 0 && it.nextReviewAtMillis <= nowMillis }
                                     val fresh = bucket.items.count { it.repetitions == 0 }
                                     SketchCard(
@@ -279,7 +289,7 @@ fun FlashcardsScreen(
                                                     }
                                                 }
                                                 .take(SESSION_DECK_LIMIT)
-                                            activeDeckTitle = bucket.localizedTitle(lang)
+                                            activeDeckTitle = bucket.numberedLabel(lang)
                                             activeDeckCards = sessionCards
                                         },
                                     ) {
@@ -290,12 +300,12 @@ fun FlashcardsScreen(
                                         ) {
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    text = bucket.localizedTitle(lang),
+                                                    text = bucket.numberedLabel(lang),
                                                     style = DishaTheme.typography.label,
                                                     color = colors.inkPrimary,
                                                 )
                                                 Text(
-                                                    text = "$due due · $fresh new",
+                                                    text = "$due due · $fresh new · ${bucket.items.size} cards",
                                                     style = DishaTheme.typography.bodySmall,
                                                     color = colors.inkSecondary,
                                                 )

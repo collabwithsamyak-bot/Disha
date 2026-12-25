@@ -336,7 +336,18 @@ fun NotesScreen(
                                         )
                                     } else {
                                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            var lastSection: String? = null
                                             topicBuckets.forEach { bucket ->
+                                                val sectionLabel = bucket.localizedSection(lang)
+                                                if (sectionLabel != null && sectionLabel != lastSection) {
+                                                    lastSection = sectionLabel
+                                                    Text(
+                                                        text = sectionLabel,
+                                                        style = DishaTheme.typography.badge,
+                                                        color = colors.coralPrimary,
+                                                        modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+                                                    )
+                                                }
                                                 val readCount = bucket.items.count { it.readingProgress >= 0.99f }
                                                 val topicProgress = if (bucket.items.isEmpty()) 0f else {
                                                     readCount.toFloat() / bucket.items.size.toFloat()
@@ -349,13 +360,13 @@ fun NotesScreen(
                                                     onClick = { selectedTopicId = bucket.topicId },
                                                 ) {
                                                     Text(
-                                                        text = bucket.localizedTitle(lang),
+                                                        text = bucket.numberedLabel(lang),
                                                         style = DishaTheme.typography.label,
                                                         color = colors.inkPrimary,
                                                     )
                                                     Spacer(modifier = Modifier.height(4.dp))
                                                     Text(
-                                                        text = "${(topicProgress * 100).toInt()}% completed · Tap to read chapters",
+                                                        text = "${(topicProgress * 100).toInt()}% completed · ${bucket.items.size} chapters",
                                                         style = DishaTheme.typography.bodySmall,
                                                         color = colors.inkSecondary,
                                                     )

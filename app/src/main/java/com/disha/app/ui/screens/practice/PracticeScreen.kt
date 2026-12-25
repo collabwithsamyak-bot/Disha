@@ -69,6 +69,7 @@ import com.disha.app.ui.designsystem.SketchButton
 import com.disha.app.ui.designsystem.SketchButtonVariant
 import com.disha.app.ui.designsystem.SketchCard
 import com.disha.app.ui.designsystem.SketchCheckbox
+import com.disha.app.ui.designsystem.SketchGoalRing
 import com.disha.app.ui.designsystem.SketchIconButton
 import com.disha.app.ui.designsystem.SketchProgressBar
 import com.disha.app.ui.state.DishaAppUiState
@@ -361,6 +362,9 @@ fun PracticeScreen(
                     }
                 } else {
                     itemsIndexed(topicBuckets, key = { _, b -> b.topicId }) { idx, bucket ->
+                        val prevSection = if (idx > 0) topicBuckets[idx - 1].localizedSection(lang) else null
+                        val currentSection = bucket.localizedSection(lang)
+                        val showSectionHeader = currentSection != null && currentSection != prevSection
                         val practicedInTopic = bucket.items.count { it.id in attemptedIds }
                         val progress = if (bucket.items.isEmpty()) 0f else (practicedInTopic.toFloat() / bucket.items.size.toFloat()).coerceIn(0f, 1f)
                         val chunkedSets = bucket.items.chunked(setSize)
@@ -369,23 +373,67 @@ fun PracticeScreen(
                                 bucket.items.firstOrNull()?.chapterId == n.chapterId
                         }
 
-                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (showSectionHeader) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = if (idx == 0) 0.dp else 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    InkBadge(
+                                        text = currentSection!!,
+                                        tone = InkBadgeTone.REVIEW,
+                                    )
+                                }
+                            }
                             SketchCard(
                                 seed = bucket.topicId.hashCode(),
                                 contentPadding = PaddingValues(14.dp),
                             ) {
-                                Text(
-                                    text = bucket.localizedTitle(lang),
-                                    style = DishaTheme.typography.cardTitle,
-                                    color = colors.inkPrimary,
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                SketchProgressBar(
-                                    progress = progress,
-                                    fillColor = colors.successGreen,
-                                    height = 8.dp,
-                                    seed = bucket.topicId.hashCode(),
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(colors.paperParchment),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = bucket.orderNumber.toString().padStart(2, '0'),
+                                            style = DishaTheme.typography.label,
+                                            color = colors.inkPrimary,
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = bucket.localizedTitle(lang),
+                                            style = DishaTheme.typography.cardTitle,
+                                            color = colors.inkPrimary,
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = "$practicedInTopic/${bucket.items.size} solved · ${chunkedSets.size} ${if (chunkedSets.size == 1) "set" else "sets"}",
+                                            style = DishaTheme.typography.bodySmall,
+                                            color = colors.inkSecondary,
+                                        )
+                                    }
+                                    SketchGoalRing(
+                                        progress = progress,
+                                        centerValue = "${(progress * 100).toInt()}%",
+                                        centerSubtitle = "done",
+                                        ringColor = colors.successGreen,
+                                        trackColor = colors.inkStrokeSubtle,
+                                        textColor = colors.inkPrimary,
+                                        subTextColor = colors.inkTertiary,
+                                        sizeDp = 54.dp,
+                                    )
+                                }
                                 Spacer(modifier = Modifier.height(10.dp))
 
                                 // Focused numbered practice sets (Set 1, Set 2, ...) so huge banks are bite-sized
@@ -419,7 +467,7 @@ fun PracticeScreen(
                                         leadingIcon = Icons.Rounded.PlayArrow,
                                         variant = SketchButtonVariant.PRIMARY,
                                         onClick = {
-                                            activeSessionTitle = bucket.localizedTitle(lang)
+                                            activeSessionTitle = bucket.numberedLabel(lang)
                                             val unattempted = bucket.items.filter { it.id !in attemptedIds }
                                             activeSessionQuestions = (if (unattempted.size >= setSize) unattempted else bucket.items)
                                                 .shuffled()
