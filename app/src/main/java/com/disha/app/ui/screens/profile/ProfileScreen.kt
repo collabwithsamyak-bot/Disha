@@ -10,12 +10,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.PrivacyTip
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +69,7 @@ fun ProfileScreen(
     onSignIn: (String, String, String) -> Unit,
     onSignInAnonymously: (String) -> Unit,
     onSignOut: () -> Unit,
+    onDeleteAccount: () -> Unit = {},
     onToggleAdminRole: (Boolean) -> Unit,
     onOpenAdminStudio: () -> Unit,
 ) {
@@ -73,6 +80,8 @@ fun ProfileScreen(
     var nameInput by remember(prefs.displayName) { mutableStateOf(prefs.displayName) }
     var emailInput by remember(prefs.email) { mutableStateOf(prefs.email) }
     var passwordInput by remember { mutableStateOf("") }
+    var showPrivacyDialog by remember { mutableStateOf(false) }
+    var showDeleteConfirmDialog by remember { mutableStateOf(false) }
 
     PaperBackground(pattern = PaperPattern.RULED) {
         LazyColumn(
@@ -350,6 +359,47 @@ fun ProfileScreen(
                 }
             }
 
+            // Privacy Policy & Account Deletion (Play Store Mandatory)
+            item {
+                SketchCard(
+                    seed = 702,
+                    borderColor = colors.inkTertiary.copy(alpha = 0.5f),
+                    contentPadding = PaddingValues(14.dp),
+                ) {
+                    Text(
+                        text = "Privacy & Data Control",
+                        style = DishaTheme.typography.cardTitle,
+                        color = colors.inkPrimary,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "100% ad-free · Zero ad trackers. Only your Supabase sign-in & study progress are synced.",
+                        style = DishaTheme.typography.bodySmall,
+                        color = colors.inkSecondary,
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SketchButton(
+                            text = "Privacy Policy",
+                            leadingIcon = Icons.Rounded.PrivacyTip,
+                            variant = SketchButtonVariant.SECONDARY,
+                            onClick = { showPrivacyDialog = true },
+                            modifier = Modifier.weight(1f),
+                        )
+                        SketchButton(
+                            text = "Delete Account",
+                            leadingIcon = Icons.Rounded.DeleteForever,
+                            variant = SketchButtonVariant.DANGER,
+                            onClick = { showDeleteConfirmDialog = true },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+
             // Feedback & Support + Founder Credit
             item {
                 SketchCard(
@@ -402,5 +452,84 @@ fun ProfileScreen(
 
             item { Spacer(modifier = Modifier.height(16.dp)) }
         }
+    }
+
+    if (showPrivacyDialog) {
+        AlertDialog(
+            onDismissRequest = { showPrivacyDialog = false },
+            containerColor = colors.paperSurface,
+            titleContentColor = colors.inkPrimary,
+            textContentColor = colors.inkSecondary,
+            title = {
+                Text(
+                    text = "Privacy Policy — Disha",
+                    style = DishaTheme.typography.cardTitle,
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "100% Ad-Free & Zero Trackers: Disha - Rajasthan GK contains no ads, no AdMob SDK, and does not access your Android Advertising ID.",
+                        style = DishaTheme.typography.bodySmall,
+                    )
+                    Text(
+                        text = "Data Collected (Supabase Auth): When you sign in via Email or Google, we store your email, optional display name, target exam, mock attempts, bookmarks, and SM-2 flashcard progress securely in Supabase (encrypted in transit via HTTPS/TLS and protected by Row-Level Security).",
+                        style = DishaTheme.typography.bodySmall,
+                    )
+                    Text(
+                        text = "Offline Storage: Rajasthan GK study packs and your personal notes are cached locally in Room (SQLite) on your device for offline study.",
+                        style = DishaTheme.typography.bodySmall,
+                    )
+                    Text(
+                        text = "Account Deletion: You can permanently delete your cloud account and local study data anytime using the 'Delete Account' button in Profile settings, or contact Founder Samyak Panchori at t.me/its4samyak.",
+                        style = DishaTheme.typography.bodySmall,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPrivacyDialog = false }) {
+                    Text("Close", color = colors.blueInk)
+                }
+            },
+        )
+    }
+
+    if (showDeleteConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirmDialog = false },
+            containerColor = colors.paperSurface,
+            titleContentColor = colors.inkPrimary,
+            textContentColor = colors.inkSecondary,
+            title = {
+                Text(
+                    text = "Delete Account Permanently?",
+                    style = DishaTheme.typography.cardTitle,
+                )
+            },
+            text = {
+                Text(
+                    text = "This permanently deletes your Disha account from Supabase along with your synced test attempts, bookmarks, SM-2 flashcard progress, and local personal notes on this device. This action cannot be undone.",
+                    style = DishaTheme.typography.bodySmall,
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirmDialog = false }) {
+                    Text("Cancel", color = colors.inkSecondary)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteConfirmDialog = false
+                        onDeleteAccount()
+                    },
+                ) {
+                    Text("Delete Permanently", color = colors.correctionRed)
+                }
+            },
+        )
     }
 }

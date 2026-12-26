@@ -309,9 +309,19 @@ class DishaViewModel(
         }
     }
 
-    fun grantAdFreeFocusPass() {
-        repository.adPolicyManager.grantAdFreeStudySession()
-        _statusBanner.value = "2-Hour Ad-Free Focus Pass unlocked! Enjoy distraction-free study."
+    fun deleteAccountAndData() {
+        viewModelScope.launch {
+            _authInProgress.value = true
+            val res = repository.deleteAccountAndLocalData()
+            _authInProgress.value = false
+            if (res.success) {
+                _authError.value = null
+                _statusBanner.value = res.message
+            } else {
+                _authError.value = res.message
+                _statusBanner.value = res.message
+            }
+        }
     }
 
     fun toggleAdminEditorialRole(enabled: Boolean, staffEmail: String = "editor@disha.app") {

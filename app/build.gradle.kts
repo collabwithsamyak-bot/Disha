@@ -59,6 +59,33 @@ val adminApiBaseUrl = resolveConfigValue(
     defaultValue = "https://admin-api.disha.app/v1",
 )
 
+// Load optional keystore.properties for release signing (gitignored)
+val keystoreProps = Properties().apply {
+    val file = rootProject.file("keystore.properties")
+    if (file.exists()) {
+        file.inputStream().use { load(it) }
+    }
+}
+
+fun resolveReleaseSigningValue(propKey: String, envKey: String): String {
+    val fromFile = keystoreProps.getProperty(propKey)?.trim().orEmpty()
+    if (fromFile.isNotEmpty()) return fromFile
+    return System.getenv(envKey)?.trim().orEmpty()
+}
+
+val releaseStoreFilePath = resolveReleaseSigningValue("storeFile", "RELEASE_STORE_FILE")
+val releaseStorePassword = resolveReleaseSigningValue("storePassword", "RELEASE_STORE_PASSWORD")
+val releaseKeyAlias = resolveReleaseSigningValue("keyAlias", "RELEASE_KEY_ALIAS")
+val releaseKeyPassword = resolveReleaseSigningValue("keyPassword", "RELEASE_KEY_PASSWORD")
+val releaseKeystoreFile = releaseStoreFilePath.takeIf { it.isNotEmpty() }?.let { path ->
+    val candidate = file(path)
+    if (candidate.exists()) candidate else rootProject.file(path)
+}
+val hasReleaseSigningConfig = releaseKeystoreFile?.exists() == true &&
+    releaseStorePassword.isNotEmpty() &&
+    releaseKeyAlias.isNotEmpty() &&
+    releaseKeyPassword.isNotEmpty()
+
 android {
     namespace = "com.disha.app"
     compileSdk = 35
@@ -67,8 +94,8 @@ android {
         applicationId = "com.disha.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 3
-        versionName = "2.1.0"
+        versionCode = 4
+        versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -80,48 +107,26 @@ android {
         buildConfigField("String", "SUPABASE_ANON_KEY", quoteForBuildConfig(supabaseAnonKey))
         buildConfigField("String", "R2_MANIFEST_BASE_URL", quoteForBuildConfig(r2ManifestBaseUrl))
         buildConfigField("String", "ADMIN_API_BASE_URL", quoteForBuildConfig(adminApiBaseUrl))
+    }
 
-        // Official Google AdMob sample test IDs for debug builds; production IDs supplied via local.properties / gradle properties / env
-        manifestPlaceholders["ADMOB_APP_ID"] = resolveConfigValue(
-            "ADMOB_APP_ID",
-            "disha.admobAppId",
-            "ADMOB_APP_ID",
-            "ca-app-pub-3940256099942544~3347511713",
-        )
-        buildConfigField(
-            "String",
-            "ADMOB_BANNER_UNIT_ID",
-            quoteForBuildConfig(
-                resolveConfigValue("ADMOB_BANNER_UNIT_ID", "disha.admobBannerId", "ADMOB_BANNER_UNIT_ID", "ca-app-pub-3940256099942544/6300978111")
-            )
-        )
-        buildConfigField(
-            "String",
-            "ADMOB_INTERSTITIAL_UNIT_ID",
-            quoteForBuildConfig(
-                resolveConfigValue("ADMOB_INTERSTITIAL_UNIT_ID", "disha.admobInterstitialId", "ADMOB_INTERSTITIAL_UNIT_ID", "ca-app-pub-3940256099942544/1033173712")
-            )
-        )
-        buildConfigField(
-            "String",
-            "ADMOB_NATIVE_UNIT_ID",
-            quoteForBuildConfig(
-                resolveConfigValue("ADMOB_NATIVE_UNIT_ID", "disha.admobNativeId", "ADMOB_NATIVE_UNIT_ID", "ca-app-pub-3940256099942544/2247696110")
-            )
-        )
-        buildConfigField(
-            "String",
-            "ADMOB_REWARDED_UNIT_ID",
-            quoteForBuildConfig(
-                resolveConfigValue("ADMOB_REWARDED_UNIT_ID", "disha.admobRewardedId", "ADMOB_REWARDED_UNIT_ID", "ca-app-pub-3940256099942544/5224354917")
-            )
-        )
+    signingConfigs {
+        create("release") {
+            if (hasReleaseSigningConfig) {
+                storeFile = releaseKeystoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            if (hasReleaseSigningConfig) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -201,9 +206,6 @@ dependencies {
     implementation("io.ktor:ktor-client-android:$ktorVersion")
     implementation("io.ktor:ktor-client-content-negotiation:$ktorVersion")
     implementation("io.ktor:ktor-serialization-kotlinx-json:$ktorVersion")
-
-    // Google Mobile Ads (AdMob) — strictly policy-gated via AdPolicyManager
-    implementation("com.google.android.gms:play-services-ads:23.5.0")
 
     // Testing
     testImplementation("junit:junit:4.13.2")

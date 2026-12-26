@@ -13,11 +13,6 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Disha">
 
-        <!-- Google Mobile Ads App ID (defaults to Google's official test App ID; override via local.properties/CI) -->
-        <meta-data
-            android:name="com.google.android.gms.ads.APPLICATION_ID"
-            android:value="${ADMOB_APP_ID}" />
-
         <activity
             android:name=".MainActivity"
             android:exported="true"

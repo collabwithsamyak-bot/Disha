@@ -1,6 +1,5 @@
 package com.disha.app.data.repository
 
-import com.disha.app.data.ads.AdPolicyManager
 import com.disha.app.data.local.DishaDatabase
 import com.disha.app.data.local.SeedDataProvider
 import com.disha.app.data.local.entity.AdminDraftEntity
@@ -75,7 +74,6 @@ class DishaRepository(
     private val r2PackClient: CloudflareR2PackClient,
     private val supabaseGateway: SupabaseGateway,
     val adminPipeline: AdminContentPipeline = AdminContentPipeline(),
-    val adPolicyManager: AdPolicyManager = AdPolicyManager(),
     private val onAuthSessionUpdated: (AuthSessionResult?) -> Unit = {},
 ) {
     private val json = Json { ignoreUnknownKeys = true }
@@ -231,7 +229,6 @@ class DishaRepository(
         db.mockTestDao().insertAttempt(result.toEntity())
         db.mockTestDao().clearInProgressTest(test.id)
         recordStudyActivity(questionsDelta = result.attempted.coerceAtLeast(1))
-        adPolicyManager.recordMockTestCompleted()
         supabaseGateway.syncTestAttempt(result)
         return result
     }
@@ -378,6 +375,21 @@ class DishaRepository(
         updatePreferences {
             it.copy(isSignedIn = false, email = "", role = UserRole.STUDENT)
         }
+    }
+
+    suspend fun deleteAccountAndLocalData(): AuthSessionResult {
+        val res = supabaseGateway.deleteAccount()
+        if (!res.success) return res
+
+        onAuthSessionUpdated(null)
+        db.mockTestDao().clearAllAttempts()
+        db.mockTestDao().clearAllInProgressTests()
+        db.questionDao().clearAllBookmarks()
+        db.noteDao().deleteAllPersonalNotes()
+        db.noteDao().resetAllStudyProgress()
+        db.flashcardDao().resetAllReviewStates()
+        db.userPrefsDao().upsertPreferences(UserPreferencesModel().toEntity())
+        return res
     }
 
     /**

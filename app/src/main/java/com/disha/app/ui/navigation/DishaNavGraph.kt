@@ -176,7 +176,6 @@ fun DishaAppRoot(
                 composable(DishaRoutes.HOME) {
                     HomeScreen(
                         state = state,
-                        adPolicyManager = viewModel.repository.adPolicyManager,
                         onOpenExams = { navController.navigate(DishaRoutes.EXAMS) },
                         onOpenSearch = { navController.navigate(DishaRoutes.SEARCH) },
                         onOpenProfile = { navController.navigate(DishaRoutes.PROFILE) },
@@ -195,7 +194,6 @@ fun DishaAppRoot(
                         onOpenNote = { noteId -> navController.navigate(DishaRoutes.openNote(noteId)) },
                         onOpenAnalytics = { navController.navigate(DishaRoutes.PROGRESS) },
                         onSetLanguage = viewModel::setLanguage,
-                        onUnlockAdFreePass = viewModel::grantAdFreeFocusPass,
                     )
                 }
 
@@ -212,7 +210,6 @@ fun DishaAppRoot(
                     val bookmarked = backStack.arguments?.getBoolean("bookmarked") ?: false
                     PracticeScreen(
                         state = state,
-                        adPolicyManager = viewModel.repository.adPolicyManager,
                         initialChapterId = chapterId,
                         initialPillarId = pillarId,
                         initialBookmarkedOnly = bookmarked,
@@ -231,11 +228,9 @@ fun DishaAppRoot(
                 composable(DishaRoutes.TESTS) {
                     TestsScreen(
                         state = state,
-                        adPolicyManager = viewModel.repository.adPolicyManager,
                         onOpenTestInstructions = { testId, count -> navController.navigate(DishaRoutes.testRunner(testId, count)) },
                         onOpenAttemptResult = { attemptId -> navController.navigate(DishaRoutes.testResult(attemptId)) },
                         onSetLanguage = viewModel::setLanguage,
-                        onUnlockAdFreePass = viewModel::grantAdFreeFocusPass,
                     )
                 }
 
@@ -364,6 +359,7 @@ fun DishaAppRoot(
                         onSignIn = viewModel::signIn,
                         onSignInAnonymously = viewModel::signInAnonymously,
                         onSignOut = viewModel::signOut,
+                        onDeleteAccount = viewModel::deleteAccountAndData,
                         onToggleAdminRole = viewModel::toggleAdminEditorialRole,
                         onOpenAdminStudio = { navController.navigate(DishaRoutes.ADMIN) },
                     )

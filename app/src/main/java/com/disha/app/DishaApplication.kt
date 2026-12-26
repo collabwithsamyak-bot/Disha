@@ -2,14 +2,12 @@ package com.disha.app
 
 import android.app.Application
 import android.content.Context
-import com.disha.app.data.ads.AdPolicyManager
 import com.disha.app.data.local.DishaDatabase
 import com.disha.app.data.remote.AuthSessionResult
 import com.disha.app.data.remote.CloudflareR2PackClient
 import com.disha.app.data.remote.SupabaseGateway
 import com.disha.app.data.repository.DishaRepository
 import com.disha.app.data.sync.ContentSyncWorker
-import com.google.android.gms.ads.MobileAds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -24,10 +22,6 @@ class DishaApplication : Application() {
 
     private val sessionPrefs by lazy {
         getSharedPreferences("disha_auth_session_prefs", Context.MODE_PRIVATE)
-    }
-
-    private val adPrefs by lazy {
-        getSharedPreferences("disha_ad_policy_prefs", Context.MODE_PRIVATE)
     }
 
     fun hasPersistedSession(): Boolean =
@@ -67,18 +61,10 @@ class DishaApplication : Application() {
             gateway.restoreSession(savedUid, savedAccess, savedRefresh)
         }
 
-        val adPolicyManager = AdPolicyManager(
-            initialAdFreeUntilMillis = adPrefs.getLong("ad_free_until_millis", 0L),
-            onPersistAdFreeUntil = { untilMs ->
-                adPrefs.edit().putLong("ad_free_until_millis", untilMs).apply()
-            },
-        )
-
         repository = DishaRepository(
             db = database,
             r2PackClient = CloudflareR2PackClient(packCacheDir),
             supabaseGateway = gateway,
-            adPolicyManager = adPolicyManager,
             onAuthSessionUpdated = { result ->
                 if (result != null && result.success) {
                     persistAuthSession(result)
@@ -94,7 +80,6 @@ class DishaApplication : Application() {
             if (savedRefresh.isNotBlank()) {
                 repository.refreshPersistedSessionIfOnline(savedRefresh)
             }
-            runCatching { MobileAds.initialize(this@DishaApplication) {} }
         }
         ContentSyncWorker.enqueueImmediateSync(this)
         ContentSyncWorker.schedulePeriodicSync(this)

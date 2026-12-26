@@ -643,6 +643,7 @@ class SupabaseGateway(
         val token = activeAccessToken
         activeUserId = ""
         activeAccessToken = ""
+        activeRefreshToken = ""
         if (isSupabaseConfigured && token.isNotBlank()) {
             runCatching {
                 client.post("$supabaseUrl/auth/v1/logout") {
@@ -650,6 +651,80 @@ class SupabaseGateway(
                     header(HttpHeaders.Authorization, "Bearer $token")
                 }
             }
+        }
+    }
+
+    /**
+     * Permanently deletes the signed-in user's cloud data and Supabase Auth record
+     * via the `public.delete_my_account()` RPC (Google Play Account Deletion compliance).
+     */
+    suspend fun deleteAccount(): AuthSessionResult {
+        if (!isSupabaseConfigured || activeAccessToken.isBlank()) {
+            activeUserId = ""
+            activeAccessToken = ""
+            activeRefreshToken = ""
+            return AuthSessionResult(
+                success = true,
+                userId = "",
+                displayName = "",
+                email = "",
+                role = UserRole.STUDENT,
+                isAnonymous = false,
+                message = "Local study data cleared.",
+            )
+        }
+        return try {
+            suspend fun callDeleteRpc(bearerToken: String) =
+                client.post("$supabaseUrl/rest/v1/rpc/delete_my_account") {
+                    header("apikey", supabaseAnonKey)
+                    header(HttpHeaders.Authorization, "Bearer $bearerToken")
+                    contentType(ContentType.Application.Json)
+                    setBody(emptyMap<String, String>())
+                }
+
+            var response = callDeleteRpc(activeAccessToken)
+            if (response.status.value == 401 && activeRefreshToken.isNotBlank()) {
+                val refreshed = refreshSession(activeRefreshToken)
+                if (refreshed?.success == true && activeAccessToken.isNotBlank()) {
+                    response = callDeleteRpc(activeAccessToken)
+                }
+            }
+
+            if (!response.status.isSuccess()) {
+                val raw = runCatching { response.bodyAsText() }.getOrDefault("")
+                return AuthSessionResult(
+                    success = false,
+                    userId = activeUserId,
+                    displayName = "",
+                    email = "",
+                    role = UserRole.STUDENT,
+                    isAnonymous = false,
+                    message = "Could not delete cloud account (HTTP ${response.status.value}). ${raw.take(120)}".trim(),
+                )
+            }
+
+            activeUserId = ""
+            activeAccessToken = ""
+            activeRefreshToken = ""
+            AuthSessionResult(
+                success = true,
+                userId = "",
+                displayName = "",
+                email = "",
+                role = UserRole.STUDENT,
+                isAnonymous = false,
+                message = "Your Disha account and all study data have been permanently deleted.",
+            )
+        } catch (t: Throwable) {
+            AuthSessionResult(
+                success = false,
+                userId = activeUserId,
+                displayName = "",
+                email = "",
+                role = UserRole.STUDENT,
+                isAnonymous = false,
+                message = "Account deletion requires an internet connection: ${t.message ?: "offline"}",
+            )
         }
     }
 

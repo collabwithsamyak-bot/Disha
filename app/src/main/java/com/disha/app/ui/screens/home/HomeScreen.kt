@@ -32,14 +32,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.disha.app.data.ads.AdPolicyManager
-import com.disha.app.data.ads.AppSurface
 import com.disha.app.domain.model.StudyCurriculumCatalog
 import com.disha.app.domain.model.StudyLanguage
-import com.disha.app.ui.components.AdMobBannerBar
-import com.disha.app.ui.components.AdMobNativeFeedCard
-import com.disha.app.ui.components.RewardedFocusPassCard
 import com.disha.app.ui.designsystem.DishaBrandMark
 import com.disha.app.ui.designsystem.DishaTheme
 import com.disha.app.ui.designsystem.EditorialDarkCard
@@ -63,12 +57,11 @@ import java.util.Locale
 /**
  * Looseleaf Academic Notebook Home Dashboard with quick-access cards:
  * Continue Learning, Daily Quiz, Full Mock Tests, Subject-wise Practice (6 Rajasthan pillars),
- * Saved/Bookmarks, Optional 2-Hour Ad-Free Rewarded Focus Pass, Native feed card, and Adaptive Banner.
+ * Saved/Bookmarks, and Official Exam Brief. 100% ad-free.
  */
 @Composable
 fun HomeScreen(
     state: DishaAppUiState,
-    adPolicyManager: AdPolicyManager,
     onOpenExams: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenProfile: () -> Unit,
@@ -81,14 +74,10 @@ fun HomeScreen(
     onOpenNote: (String) -> Unit,
     onOpenAnalytics: () -> Unit,
     onSetLanguage: (StudyLanguage) -> Unit = {},
-    onUnlockAdFreePass: () -> Unit = {},
 ) {
     val colors = DishaTheme.colors
     val lang = state.preferences.language
     val exam = state.selectedExam
-    val adFreeUntil by adPolicyManager.adFreeUntilMillis.collectAsStateWithLifecycle()
-    val nowMs = System.currentTimeMillis()
-    val isAdFree = adFreeUntil > nowMs
     val greeting = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
         in 4..11 -> "Good morning"
         in 12..16 -> "Good afternoon"
@@ -454,19 +443,12 @@ fun HomeScreen(
                 }
             }
 
-            // Subtle blended Native Advanced Ad Card inside Home browse feed (hidden during 2h Ad-Free Pass)
-            if (!isAdFree && adPolicyManager.isNativeAdAllowed(AppSurface.HOME, AdPolicyManager.NATIVE_AD_INTERVAL, nowMs)) {
-                item {
-                    AdMobNativeFeedCard()
-                }
-            }
-
             // 5. Continue Reading Notes
             if (recentNotes.isNotEmpty()) {
                 item {
                     NotebookSectionHeader(
                         title = "Continue Reading Notes",
-                        annotation = "Ad-free offline study pages",
+                        annotation = "Offline study pages",
                         underlineColor = colors.blueInk,
                     )
                 }
@@ -502,18 +484,7 @@ fun HomeScreen(
                 }
             }
 
-            // 6. Optional Rewarded 2-Hour Ad-Free Focus Pass
-            if (adPolicyManager.isRewardedAdAllowed(AppSurface.HOME)) {
-                item {
-                    RewardedFocusPassCard(
-                        isAdFreeActive = isAdFree,
-                        remainingMinutes = adPolicyManager.remainingAdFreeMinutes(nowMs),
-                        onRewardEarned = onUnlockAdFreePass,
-                    )
-                }
-            }
-
-            // 7. Official Exam Brief
+            // 6. Official Exam Brief
             if (exam != null) {
                 item {
                     NotebookSectionHeader(
@@ -541,13 +512,6 @@ fun HomeScreen(
                             color = colors.inkSecondary,
                         )
                     }
-                }
-            }
-
-            // Policy-Safe Anchored Adaptive Banner Slot (hidden automatically during 2h Ad-Free Pass)
-            if (!isAdFree && adPolicyManager.isBannerAllowed(AppSurface.HOME, nowMs)) {
-                item {
-                    AdMobBannerBar()
                 }
             }
 

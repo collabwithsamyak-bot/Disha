@@ -23,17 +23,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.disha.app.data.ads.AdPolicyManager
-import com.disha.app.data.ads.AppSurface
 import com.disha.app.domain.model.MockTestCategory
 import com.disha.app.domain.model.MockTestModel
 import com.disha.app.domain.model.MockTestQuestionResolver
 import com.disha.app.domain.model.StudyLanguage
 import com.disha.app.domain.scoring.RpscScoringEngine
-import com.disha.app.ui.components.AdMobBannerBar
-import com.disha.app.ui.components.AdMobNativeFeedCard
-import com.disha.app.ui.components.RewardedFocusPassCard
 import com.disha.app.ui.designsystem.DishaTheme
 import com.disha.app.ui.designsystem.DoodleKind
 import com.disha.app.ui.designsystem.IllustratedEmptyState
@@ -52,11 +46,9 @@ import com.disha.app.ui.state.DishaAppUiState
 @Composable
 fun TestsScreen(
     state: DishaAppUiState,
-    adPolicyManager: AdPolicyManager,
     onOpenTestInstructions: (String, Int?) -> Unit,
     onOpenAttemptResult: (String) -> Unit,
     onSetLanguage: (StudyLanguage) -> Unit = {},
-    onUnlockAdFreePass: () -> Unit = {},
 ) {
     val colors = DishaTheme.colors
     val lang = state.preferences.language
@@ -69,9 +61,6 @@ fun TestsScreen(
             }
         )
     }
-    val adFreeUntil by adPolicyManager.adFreeUntilMillis.collectAsStateWithLifecycle()
-    val nowMs = System.currentTimeMillis()
-    val isAdFree = adFreeUntil > nowMs
 
     val inProgressByTestId = state.inProgressTests.associateBy { it.testId }
     val latestAttemptByTestId = state.attempts.groupBy { it.testId }.mapValues { it.value.first() }
@@ -90,7 +79,7 @@ fun TestsScreen(
             item {
                 NotebookSectionHeader(
                     title = "Mock Tests & Exam Simulator",
-                    annotation = "100% ad-free inside exams · Detailed व्याख्या in solutions",
+                    annotation = "100% ad-free CBT practice · Detailed व्याख्या in solutions",
                     underlineColor = colors.amberHighlight,
                 )
             }
@@ -164,43 +153,22 @@ fun TestsScreen(
                     )
                 }
             } else {
-                itemsIndexed(filteredTests, key = { _, t -> t.id }) { idx, test ->
+                itemsIndexed(filteredTests, key = { _, t -> t.id }) { _, test ->
                     val effectiveCount = selectedQuestionCount.coerceAtMost(state.questions.size.coerceAtLeast(1))
                     val effectiveMinutes = MockTestQuestionResolver.resolveDurationMinutes(test, effectiveCount)
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        MockTestCatalogCard(
-                            test = test,
-                            title = test.localizedTitle(lang),
-                            questionCount = effectiveCount,
-                            durationMinutes = effectiveMinutes,
-                            hasResume = inProgressByTestId.containsKey(test.id),
-                            latestScoreLabel = latestAttemptByTestId[test.id]?.let { att ->
-                                "Last: ${RpscScoringEngine.formatScore(att.score)}/${RpscScoringEngine.formatScore(att.maxScore)}"
-                            },
-                            latestAttemptId = latestAttemptByTestId[test.id]?.attemptId,
-                            onStartOrResume = { onOpenTestInstructions(test.id, selectedQuestionCount) },
-                            onOpenResult = onOpenAttemptResult,
-                        )
-                        if (!isAdFree && adPolicyManager.isNativeAdAllowed(AppSurface.TEST_LIST, idx + 1, nowMs)) {
-                            AdMobNativeFeedCard()
-                        }
-                    }
-                }
-            }
-
-            if (adPolicyManager.isRewardedAdAllowed(AppSurface.TEST_LIST)) {
-                item {
-                    RewardedFocusPassCard(
-                        isAdFreeActive = isAdFree,
-                        remainingMinutes = adPolicyManager.remainingAdFreeMinutes(nowMs),
-                        onRewardEarned = onUnlockAdFreePass,
+                    MockTestCatalogCard(
+                        test = test,
+                        title = test.localizedTitle(lang),
+                        questionCount = effectiveCount,
+                        durationMinutes = effectiveMinutes,
+                        hasResume = inProgressByTestId.containsKey(test.id),
+                        latestScoreLabel = latestAttemptByTestId[test.id]?.let { att ->
+                            "Last: ${RpscScoringEngine.formatScore(att.score)}/${RpscScoringEngine.formatScore(att.maxScore)}"
+                        },
+                        latestAttemptId = latestAttemptByTestId[test.id]?.attemptId,
+                        onStartOrResume = { onOpenTestInstructions(test.id, selectedQuestionCount) },
+                        onOpenResult = onOpenAttemptResult,
                     )
-                }
-            }
-
-            if (!isAdFree && adPolicyManager.isBannerAllowed(AppSurface.TEST_LIST, nowMs)) {
-                item {
-                    AdMobBannerBar()
                 }
             }
 

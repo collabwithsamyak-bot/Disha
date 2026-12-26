@@ -54,6 +54,9 @@ interface QuestionDao {
     @Query("UPDATE questions SET isBookmarked = :bookmarked WHERE id = :questionId")
     suspend fun setBookmarked(questionId: String, bookmarked: Boolean)
 
+    @Query("UPDATE questions SET isBookmarked = 0")
+    suspend fun clearAllBookmarks()
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertQuestionsIgnoreDuplicates(questions: List<QuestionEntity>): List<Long>
 
@@ -84,11 +87,17 @@ interface MockTestDao {
     @Query("DELETE FROM in_progress_tests WHERE testId = :testId")
     suspend fun clearInProgressTest(testId: String)
 
+    @Query("DELETE FROM in_progress_tests")
+    suspend fun clearAllInProgressTests()
+
     @Query("SELECT * FROM test_attempts ORDER BY completedAtMillis DESC")
     fun observeAttempts(): Flow<List<TestAttemptEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAttempt(attempt: TestAttemptEntity)
+
+    @Query("DELETE FROM test_attempts")
+    suspend fun clearAllAttempts()
 }
 
 @Dao
@@ -105,6 +114,9 @@ interface NoteDao {
     @Query("UPDATE study_notes SET isBookmarked = :bookmarked WHERE id = :noteId")
     suspend fun setBookmarked(noteId: String, bookmarked: Boolean)
 
+    @Query("UPDATE study_notes SET isBookmarked = 0, readingProgress = 0")
+    suspend fun resetAllStudyProgress()
+
     @Query("UPDATE study_notes SET readingProgress = :progress, updatedAtMillis = :updatedAt WHERE id = :noteId")
     suspend fun updateReadingProgress(noteId: String, progress: Float, updatedAt: Long)
 
@@ -113,6 +125,9 @@ interface NoteDao {
 
     @Query("DELETE FROM study_notes WHERE id = :noteId AND isPersonalNote = 1")
     suspend fun deletePersonalNote(noteId: String)
+
+    @Query("DELETE FROM study_notes WHERE isPersonalNote = 1")
+    suspend fun deleteAllPersonalNotes()
 }
 
 @Dao
@@ -125,6 +140,9 @@ interface FlashcardDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertFlashcard(card: FlashcardEntity)
+
+    @Query("UPDATE flashcards SET easeFactor = 2.5, intervalDays = 0, repetitions = 0, nextReviewAtMillis = 0, lastRating = 0")
+    suspend fun resetAllReviewStates()
 }
 
 @Dao

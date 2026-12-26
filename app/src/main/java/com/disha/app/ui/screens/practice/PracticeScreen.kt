@@ -44,16 +44,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.disha.app.data.ads.AdPolicyManager
-import com.disha.app.data.ads.AppSurface
 import com.disha.app.domain.model.QuestionModel
 import com.disha.app.domain.model.QuestionResponseRecord
 import com.disha.app.domain.model.StudyCurriculumCatalog
 import com.disha.app.domain.model.StudyLanguage
 import com.disha.app.domain.scoring.RpscScoringEngine
-import com.disha.app.ui.components.AdMobBannerBar
-import com.disha.app.ui.components.AdMobNativeFeedCard
 import com.disha.app.ui.designsystem.DishaTheme
 import com.disha.app.ui.designsystem.DoodleKind
 import com.disha.app.ui.designsystem.ExplanationCard
@@ -78,13 +73,11 @@ import kotlinx.coroutines.delay
 
 /**
  * Structured Practice Hub: Subject (6 Rajasthan pillars) -> Topic -> Focused 10/20/30-question Sets.
- * - Subtle Native Advanced card every 4th topic card + Adaptive Banner ONLY in the browse list.
- * - ZERO ads inside the active quiz player or post-practice summary.
+ * 100% ad-free.
  */
 @Composable
 fun PracticeScreen(
     state: DishaAppUiState,
-    adPolicyManager: AdPolicyManager,
     initialChapterId: String? = null,
     initialPillarId: String? = null,
     initialBookmarkedOnly: Boolean = false,
@@ -98,9 +91,6 @@ fun PracticeScreen(
 ) {
     val colors = DishaTheme.colors
     val lang = state.preferences.language
-    val adFreeUntil by adPolicyManager.adFreeUntilMillis.collectAsStateWithLifecycle()
-    val nowMs = System.currentTimeMillis()
-    val adsAllowedHere = adFreeUntil <= nowMs
 
     var selectedPillarId by remember(initialPillarId) { mutableStateOf(initialPillarId) }
     var setSize by remember(state.preferences.dailyQuestionTarget) {
@@ -357,9 +347,6 @@ fun PracticeScreen(
                             Spacer(modifier = Modifier.height(6.dp))
                             SketchProgressBar(progress = progress, seed = pillar.id.hashCode())
                         }
-                        if (adsAllowedHere && adPolicyManager.isNativeAdAllowed(AppSurface.PRACTICE, idx + 1, nowMs)) {
-                            AdMobNativeFeedCard()
-                        }
                     }
                 }
             } else {
@@ -511,18 +498,8 @@ fun PracticeScreen(
                                     }
                                 }
                             }
-                            if (adsAllowedHere && adPolicyManager.isNativeAdAllowed(AppSurface.PRACTICE, idx + 1, nowMs)) {
-                                AdMobNativeFeedCard()
-                            }
                         }
                     }
-                }
-            }
-
-            // Real Anchored Adaptive Banner ONLY at the bottom of Practice browse list (never in quiz player)
-            if (adsAllowedHere && adPolicyManager.isBannerAllowed(AppSurface.PRACTICE, nowMs)) {
-                item {
-                    AdMobBannerBar()
                 }
             }
 
