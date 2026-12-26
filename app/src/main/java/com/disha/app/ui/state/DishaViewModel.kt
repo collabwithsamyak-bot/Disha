@@ -172,12 +172,17 @@ class DishaViewModel(
         }
     }
 
-    fun applyOnboardingGoal(examId: String, dailyQuestionTarget: Int) {
+    fun applyOnboardingGoal(
+        examId: String,
+        dailyQuestionTarget: Int,
+        language: StudyLanguage = StudyLanguage.HINDI,
+    ) {
         viewModelScope.launch {
             repository.updatePreferences {
                 it.copy(
                     selectedExamId = examId,
                     dailyQuestionTarget = dailyQuestionTarget.coerceIn(5, 150),
+                    language = language,
                 )
             }
         }
@@ -214,6 +219,39 @@ class DishaViewModel(
     }
 
     fun googleOAuthUrl(): String? = repository.buildGoogleOAuthUrl()
+
+    fun launchGoogleSignIn(onReadyToOpenUrl: (String) -> Unit) {
+        val url = repository.buildGoogleOAuthUrl()
+        if (url.isNullOrBlank()) {
+            _authError.value = "Google Sign-In is unavailable in offline mode. Please sign in with Email below."
+            return
+        }
+        viewModelScope.launch {
+            _authInProgress.value = true
+            _authError.value = null
+            val (enabled, errMsg) = repository.checkGoogleProviderEnabled()
+            _authInProgress.value = false
+            if (enabled) {
+                onReadyToOpenUrl(url)
+            } else {
+                _authError.value = errMsg ?: "Google Sign-In is not enabled yet. Please use Email Sign-In below."
+            }
+        }
+    }
+
+    fun resendConfirmationEmail(email: String) {
+        viewModelScope.launch {
+            _authInProgress.value = true
+            val res = repository.resendConfirmationEmail(email)
+            _authInProgress.value = false
+            if (res.success) {
+                _authError.value = null
+                _statusBanner.value = res.message
+            } else {
+                _authError.value = res.message
+            }
+        }
+    }
 
     fun signIn(email: String, password: String, displayName: String) {
         viewModelScope.launch {

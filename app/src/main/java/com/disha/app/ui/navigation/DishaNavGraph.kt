@@ -58,10 +58,11 @@ object DishaRoutes {
     const val SEARCH = "search"
     const val PROFILE = "profile"
     const val ADMIN = "admin"
-    const val TEST_RUNNER = "test_runner/{testId}"
+    const val TEST_RUNNER = "test_runner/{testId}?count={count}"
     const val TEST_RESULT = "test_result/{attemptId}"
 
-    fun testRunner(testId: String) = "test_runner/$testId"
+    fun testRunner(testId: String, count: Int? = null): String =
+        if (count != null && count > 0) "test_runner/$testId?count=$count" else "test_runner/$testId?count=0"
     fun testResult(attemptId: String) = "test_result/$attemptId"
     fun practicePillar(pillarId: String) = "practice?chapterId=&pillarId=$pillarId&bookmarked=false"
     fun practiceChapter(chapterId: String) = "practice?chapterId=$chapterId&pillarId=&bookmarked=false"
@@ -89,12 +90,14 @@ fun DishaAppRoot(
             isAuthenticating = authInProgress,
             authError = authError,
             onApplyGoalSelection = viewModel::applyOnboardingGoal,
+            onGoogleSignIn = viewModel::launchGoogleSignIn,
             onSignInWithEmail = { email, password, name ->
                 viewModel.signIn(email, password, name)
             },
             onSignUpWithEmail = { email, password, name ->
                 viewModel.signUp(email, password, name)
             },
+            onResendConfirmation = viewModel::resendConfirmationEmail,
             onClearError = viewModel::clearAuthError,
         )
         return
@@ -113,7 +116,7 @@ fun DishaAppRoot(
             BottomNavDestination(DishaRoutes.PRACTICE, "Practice", Icons.AutoMirrored.Rounded.MenuBook),
             BottomNavDestination(DishaRoutes.TESTS, "Tests", Icons.Rounded.Quiz),
             BottomNavDestination(DishaRoutes.NOTES, "Notes", Icons.Rounded.AutoStories),
-            BottomNavDestination(DishaRoutes.PROGRESS, "Progress", Icons.Rounded.Insights),
+            BottomNavDestination(DishaRoutes.PROGRESS, "Stats", Icons.Rounded.Insights),
         )
     }
 
@@ -177,7 +180,7 @@ fun DishaAppRoot(
                         onOpenExams = { navController.navigate(DishaRoutes.EXAMS) },
                         onOpenSearch = { navController.navigate(DishaRoutes.SEARCH) },
                         onOpenProfile = { navController.navigate(DishaRoutes.PROFILE) },
-                        onStartTest = { testId -> navController.navigate(DishaRoutes.testRunner(testId)) },
+                        onStartTest = { testId, count -> navController.navigate(DishaRoutes.testRunner(testId, count)) },
                         onOpenTests = {
                             navController.navigate(DishaRoutes.TESTS) {
                                 popUpTo(DishaRoutes.HOME) { saveState = true }
@@ -191,6 +194,7 @@ fun DishaAppRoot(
                         onOpenFlashcards = { navController.navigate(DishaRoutes.FLASHCARDS) },
                         onOpenNote = { noteId -> navController.navigate(DishaRoutes.openNote(noteId)) },
                         onOpenAnalytics = { navController.navigate(DishaRoutes.PROGRESS) },
+                        onSetLanguage = viewModel::setLanguage,
                         onUnlockAdFreePass = viewModel::grantAdFreeFocusPass,
                     )
                 }
@@ -219,6 +223,7 @@ fun DishaAppRoot(
                             viewModel.recordPracticeSession(title, examId, qs, res, sec)
                         },
                         onOpenFlashcards = { navController.navigate(DishaRoutes.FLASHCARDS) },
+                        onSetLanguage = viewModel::setLanguage,
                         onEnableNotifications = { viewModel.setNotificationsEnabled(true) },
                     )
                 }
@@ -227,33 +232,39 @@ fun DishaAppRoot(
                     TestsScreen(
                         state = state,
                         adPolicyManager = viewModel.repository.adPolicyManager,
-                        onOpenTestInstructions = { testId -> navController.navigate(DishaRoutes.testRunner(testId)) },
+                        onOpenTestInstructions = { testId, count -> navController.navigate(DishaRoutes.testRunner(testId, count)) },
                         onOpenAttemptResult = { attemptId -> navController.navigate(DishaRoutes.testResult(attemptId)) },
+                        onSetLanguage = viewModel::setLanguage,
                         onUnlockAdFreePass = viewModel::grantAdFreeFocusPass,
                     )
                 }
 
                 composable(
                     route = DishaRoutes.TEST_RUNNER,
-                    arguments = listOf(navArgument("testId") { type = NavType.StringType }),
+                    arguments = listOf(
+                        navArgument("testId") { type = NavType.StringType },
+                        navArgument("count") { type = NavType.IntType; defaultValue = 0 },
+                    ),
                 ) { backStack ->
                     val testId = backStack.arguments?.getString("testId").orEmpty()
+                    val requestedCount = backStack.arguments?.getInt("count")?.takeIf { it > 0 }
                     val test = state.mockTests.firstOrNull { it.id == testId }
-                    val questionsById = state.questions.associateBy { it.id }
-                    val testQuestions = test?.questionIds?.mapNotNull { questionsById[it] }.orEmpty()
                     val snapshot = state.inProgressTests.firstOrNull { it.testId == testId }
 
                     TestRunnerScreen(
                         test = test,
-                        questions = testQuestions,
+                        allQuestions = state.questions,
+                        initialRequestedCount = requestedCount,
+                        userDailyTarget = state.preferences.dailyQuestionTarget,
                         existingSnapshot = snapshot,
                         defaultLanguage = state.preferences.language,
+                        onSetLanguage = viewModel::setLanguage,
                         onToggleBookmark = viewModel::toggleQuestionBookmark,
                         onSaveSnapshot = viewModel::saveInProgressTest,
                         onSubmitTest = { mockTest, qs, resp, elapsed, auto ->
                             viewModel.submitMockTest(mockTest, qs, resp, elapsed, auto) { attempt ->
                                 navController.navigate(DishaRoutes.testResult(attempt.attemptId)) {
-                                    popUpTo(DishaRoutes.testRunner(testId)) { inclusive = true }
+                                    popUpTo(DishaRoutes.TEST_RUNNER) { inclusive = true }
                                 }
                             }
                         },
@@ -288,6 +299,7 @@ fun DishaAppRoot(
                         onUpdateReadingProgress = viewModel::updateNoteReadingProgress,
                         onAddHighlight = viewModel::addNoteHighlight,
                         onSetFontSize = viewModel::setNoteFontSize,
+                        onSetLanguage = viewModel::setLanguage,
                         onSavePersonalNote = viewModel::savePersonalNote,
                         onDeletePersonalNote = viewModel::deletePersonalNote,
                     )
@@ -317,6 +329,7 @@ fun DishaAppRoot(
                         state = state,
                         onBack = { navController.popBackStack() },
                         onReviewCard = viewModel::reviewFlashcard,
+                        onSetLanguage = viewModel::setLanguage,
                         onEnableNotifications = { viewModel.setNotificationsEnabled(true) },
                     )
                 }
@@ -347,6 +360,7 @@ fun DishaAppRoot(
                         onSetDailyTarget = viewModel::setDailyTarget,
                         onSetNotifications = viewModel::setNotificationsEnabled,
                         onDownloadPack = viewModel::downloadContentPack,
+                        onGoogleSignIn = viewModel::launchGoogleSignIn,
                         onSignIn = viewModel::signIn,
                         onSignInAnonymously = viewModel::signInAnonymously,
                         onSignOut = viewModel::signOut,

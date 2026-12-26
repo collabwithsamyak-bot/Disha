@@ -15,6 +15,7 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.contentType
@@ -73,6 +74,27 @@ private data class SupabaseUserDto(
     @SerialName("is_anonymous") val isAnonymous: Boolean = false,
     @SerialName("app_metadata") val appMetadata: JsonObject? = null,
     @SerialName("user_metadata") val userMetadata: JsonObject? = null,
+)
+
+@Serializable
+private data class SupabaseAuthErrorDto(
+    val code: Int? = null,
+    @SerialName("error_code") val errorCode: String? = null,
+    val msg: String? = null,
+    val message: String? = null,
+    val error: String? = null,
+    @SerialName("error_description") val errorDescription: String? = null,
+)
+
+@Serializable
+private data class SupabaseAuthSettingsDto(
+    val external: Map<String, Boolean> = emptyMap(),
+)
+
+@Serializable
+private data class ResendConfirmationRequest(
+    val type: String = "signup",
+    val email: String,
 )
 
 @Serializable
@@ -190,6 +212,108 @@ class SupabaseGateway(
         return "$supabaseUrl/auth/v1/authorize?provider=google&redirect_to=$encoded"
     }
 
+    /**
+     * Pre-flight check against Supabase Auth settings so users are never dumped into a raw
+     * Chrome JSON error (`Unsupported provider: provider is not enabled`) when Google OAuth is off.
+     */
+    suspend fun checkGoogleProviderEnabled(): Pair<Boolean, String?> {
+        if (!isSupabaseConfigured) {
+            return false to "Google Sign-In is unavailable in offline mode. Please use Email Sign-In."
+        }
+        return try {
+            val response = client.get("$supabaseUrl/auth/v1/settings") {
+                header("apikey", supabaseAnonKey)
+            }
+            if (!response.status.isSuccess()) {
+                return true to null
+            }
+            val raw = response.bodyAsText()
+            val settings = runCatching { jsonConfig.decodeFromString<SupabaseAuthSettingsDto>(raw) }.getOrNull()
+            val googleEnabled = settings?.external?.get("google")
+            if (googleEnabled == false) {
+                false to "Google Sign-In is being configured on the server. Please continue with Email Sign-In below."
+            } else {
+                true to null
+            }
+        } catch (_: Throwable) {
+            true to null
+        }
+    }
+
+    suspend fun resendConfirmationEmail(email: String): AuthSessionResult {
+        val cleanEmail = email.trim().lowercase()
+        if (cleanEmail.isBlank() || !cleanEmail.contains("@")) {
+            return AuthSessionResult(false, "", "", "", UserRole.STUDENT, false, "Enter your email address first.")
+        }
+        if (!isSupabaseConfigured) {
+            return AuthSessionResult(false, "", "", "", UserRole.STUDENT, false, "Cloud auth is not configured.")
+        }
+        return try {
+            val response = client.post("$supabaseUrl/auth/v1/resend") {
+                header("apikey", supabaseAnonKey)
+                contentType(ContentType.Application.Json)
+                setBody(ResendConfirmationRequest(type = "signup", email = cleanEmail))
+            }
+            if (!response.status.isSuccess()) {
+                val raw = runCatching { response.bodyAsText() }.getOrDefault("")
+                return AuthSessionResult(
+                    success = false,
+                    userId = "",
+                    displayName = "",
+                    email = cleanEmail,
+                    role = UserRole.STUDENT,
+                    isAnonymous = false,
+                    message = parseAuthErrorMessage(response.status.value, raw, isSignUp = false),
+                )
+            }
+            AuthSessionResult(
+                success = true,
+                userId = "",
+                displayName = "",
+                email = cleanEmail,
+                role = UserRole.STUDENT,
+                isAnonymous = false,
+                message = "Verification email resent to $cleanEmail. Check your inbox (and Spam), then tap Sign In.",
+            )
+        } catch (t: Throwable) {
+            AuthSessionResult(false, "", "", cleanEmail, UserRole.STUDENT, false, "Network error: ${t.message ?: "offline"}")
+        }
+    }
+
+    internal fun parseAuthErrorMessage(statusCode: Int, rawBody: String, isSignUp: Boolean): String {
+        val parsed = runCatching { jsonConfig.decodeFromString<SupabaseAuthErrorDto>(rawBody) }.getOrNull()
+        val code = parsed?.errorCode?.lowercase().orEmpty()
+        val msg = listOfNotNull(parsed?.msg, parsed?.errorDescription, parsed?.message, parsed?.error)
+            .firstOrNull { it.isNotBlank() }
+            .orEmpty()
+        val lowerMsg = msg.lowercase()
+
+        return when {
+            code == "email_not_confirmed" || lowerMsg.contains("email not confirmed") ->
+                "Your email is not verified yet. Open the confirmation link in your inbox (or Spam folder), then tap Sign In."
+            code == "invalid_credentials" || lowerMsg.contains("invalid login credentials") ->
+                "Incorrect password, or no account exists for this email yet. Double-check your password or tap 'Create Account'."
+            code == "user_not_found" || lowerMsg.contains("user not found") ->
+                "No account exists with this email. Tap 'Create Account' to register."
+            code == "user_already_exists" || code == "email_exists" || lowerMsg.contains("already registered") || lowerMsg.contains("already exists") ->
+                "An account with this email already exists. Switch to 'Sign In' instead."
+            code == "weak_password" || lowerMsg.contains("password should be at least") ->
+                "Password is too weak. Please use at least 6 characters."
+            code == "over_email_send_rate_limit" || code == "over_request_rate_limit" || statusCode == 429 ->
+                "Too many attempts right now. Please wait a minute and try again."
+            code == "provider_disabled" || lowerMsg.contains("unsupported provider") || lowerMsg.contains("provider is not enabled") ->
+                "This sign-in provider is not enabled on the server yet. Please use Email Sign-In."
+            code == "signup_disabled" ->
+                "New sign-ups are temporarily disabled on the server."
+            msg.isNotBlank() ->
+                msg
+            isSignUp ->
+                "Sign-up failed (HTTP $statusCode). If you already registered, switch to 'Sign In'."
+            else ->
+                "Sign-in failed (HTTP $statusCode). Check your email/password or create an account."
+        }
+    }
+
     private fun extractUserResult(
         user: SupabaseUserDto?,
         accessToken: String,
@@ -262,6 +386,7 @@ class SupabaseGateway(
                 setBody(EmailPasswordRequest(cleanEmail, password))
             }
             if (!response.status.isSuccess()) {
+                val rawBody = runCatching { response.bodyAsText() }.getOrDefault("")
                 return AuthSessionResult(
                     success = false,
                     userId = "",
@@ -269,7 +394,7 @@ class SupabaseGateway(
                     email = "",
                     role = UserRole.STUDENT,
                     isAnonymous = false,
-                    message = "Sign-in failed (HTTP ${response.status.value}). Check email/password or create an account.",
+                    message = parseAuthErrorMessage(response.status.value, rawBody, isSignUp = false),
                 )
             }
             val body = response.body<SupabaseAuthResponse>()
@@ -334,6 +459,7 @@ class SupabaseGateway(
                 setBody(EmailSignUpRequest(cleanEmail, password, mapOf("full_name" to cleanName)))
             }
             if (!response.status.isSuccess()) {
+                val rawBody = runCatching { response.bodyAsText() }.getOrDefault("")
                 return AuthSessionResult(
                     success = false,
                     userId = "",
@@ -341,12 +467,11 @@ class SupabaseGateway(
                     email = "",
                     role = UserRole.STUDENT,
                     isAnonymous = false,
-                    message = "Sign-up failed (HTTP ${response.status.value}). Account may already exist — try Sign In.",
+                    message = parseAuthErrorMessage(response.status.value, rawBody, isSignUp = true),
                 )
             }
             val body = response.body<SupabaseAuthResponse>()
             if (body.accessToken.isBlank() && body.user != null) {
-                // Email confirmation enabled on Supabase project; allow immediate sign-in attempt or inform clearly
                 return AuthSessionResult(
                     success = false,
                     userId = body.user.id,
@@ -354,7 +479,7 @@ class SupabaseGateway(
                     email = cleanEmail,
                     role = UserRole.STUDENT,
                     isAnonymous = false,
-                    message = "Account created! Please verify your email link, then sign in.",
+                    message = "Account created! Check your inbox (and Spam folder) for the verification link, then tap Sign In.",
                 )
             }
             extractUserResult(

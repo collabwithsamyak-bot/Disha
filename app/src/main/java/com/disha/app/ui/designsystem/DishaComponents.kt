@@ -49,6 +49,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.disha.app.domain.model.StudyLanguage
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -854,8 +856,35 @@ fun InkBadge(
             style = DishaTheme.typography.badge,
             color = textColor,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+/**
+ * Clean 3-way persistent study language selector (हिन्दी | English | Bilingual).
+ * Keeps every pill on a single crisp line with zero wrapping or clipping.
+ */
+@Composable
+fun LanguageSegmentedToggle(
+    selected: StudyLanguage,
+    onSelect: (StudyLanguage) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        StudyLanguage.entries.forEach { lang ->
+            NotebookTab(
+                label = lang.shortLabel,
+                selected = selected == lang,
+                onClick = { onSelect(lang) },
+                modifier = Modifier.weight(1f),
+            )
+        }
     }
 }
 
@@ -873,7 +902,7 @@ fun NotebookTab(
     val colors = DishaTheme.colors
     Row(
         modifier = modifier
-            .defaultMinSize(minHeight = 40.dp)
+            .defaultMinSize(minHeight = 38.dp)
             .let { m ->
                 if (selected) {
                     m.sketchSurface(
@@ -899,24 +928,25 @@ fun NotebookTab(
             }
             .clip(RoundedCornerShape(999.dp))
             .clickable(role = Role.Tab, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 11.dp, vertical = 7.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (selected) {
             Box(
                 modifier = Modifier
-                    .size(6.dp)
+                    .size(5.dp)
                     .clip(CircleShape)
                     .background(colors.coralPrimary)
             )
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(5.dp))
         }
         Text(
             text = label,
             style = DishaTheme.typography.badge,
             color = if (selected) colors.paperSurface else colors.inkSecondary,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -959,7 +989,7 @@ fun HandDrawnBottomNavigation(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 7.dp),
+                .padding(horizontal = 4.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceAround,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -971,13 +1001,13 @@ fun HandDrawnBottomNavigation(
                     modifier = Modifier
                         .weight(1f)
                         .defaultMinSize(minHeight = 52.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .let { m ->
                             if (isSelected) {
                                 m.sketchSurface(
                                     fillColor = colors.paperParchment,
                                     strokeColor = colors.coralPrimary.copy(alpha = 0.45f),
-                                    cornerRadius = 14.dp,
+                                    cornerRadius = 12.dp,
                                     strokeWidth = 1.2.dp,
                                     wobble = 0.7.dp,
                                     shadowOffset = 0.dp,
@@ -1006,9 +1036,13 @@ fun HandDrawnBottomNavigation(
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = item.label,
-                        style = DishaTheme.typography.badge,
+                        style = DishaTheme.typography.badge.copy(
+                            fontSize = 11.sp,
+                            letterSpacing = 0.sp,
+                        ),
                         color = labelColor,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }

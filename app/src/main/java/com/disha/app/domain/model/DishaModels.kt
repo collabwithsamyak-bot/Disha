@@ -3,10 +3,10 @@ package com.disha.app.domain.model
 import kotlinx.serialization.Serializable
 
 @Serializable
-enum class StudyLanguage(val code: String, val displayLabel: String) {
-    ENGLISH("en", "English"),
-    HINDI("hi", "हिन्दी"),
-    BILINGUAL("bi", "Bilingual (EN + हिं)"),
+enum class StudyLanguage(val code: String, val displayLabel: String, val shortLabel: String) {
+    HINDI("hi", "हिन्दी", "हिन्दी"),
+    ENGLISH("en", "English", "English"),
+    BILINGUAL("bi", "Bilingual (हिं + EN)", "Bilingual"),
 }
 
 @Serializable
@@ -366,7 +366,7 @@ data class UserPreferencesModel(
     val displayName: String = "Aspirant",
     val email: String = "",
     val selectedExamId: String = "rpsc-ras",
-    val language: StudyLanguage = StudyLanguage.BILINGUAL,
+    val language: StudyLanguage = StudyLanguage.HINDI,
     val themeMode: ThemeMode = ThemeMode.LIGHT,
     val dailyQuestionTarget: Int = 20,
     val dailyFlashcardTarget: Int = 10,

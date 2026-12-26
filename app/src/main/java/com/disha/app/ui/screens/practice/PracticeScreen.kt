@@ -60,6 +60,7 @@ import com.disha.app.ui.designsystem.ExplanationCard
 import com.disha.app.ui.designsystem.IllustratedEmptyState
 import com.disha.app.ui.designsystem.InkBadge
 import com.disha.app.ui.designsystem.InkBadgeTone
+import com.disha.app.ui.designsystem.LanguageSegmentedToggle
 import com.disha.app.ui.designsystem.NotebookSectionHeader
 import com.disha.app.ui.designsystem.NotebookTab
 import com.disha.app.ui.designsystem.PaperBackground
@@ -76,7 +77,7 @@ import com.disha.app.ui.state.DishaAppUiState
 import kotlinx.coroutines.delay
 
 /**
- * Structured Practice Hub: Subject (6 Rajasthan pillars) -> Topic -> Focused 10/20/25-question Sets.
+ * Structured Practice Hub: Subject (6 Rajasthan pillars) -> Topic -> Focused 10/20/30-question Sets.
  * - Subtle Native Advanced card every 4th topic card + Adaptive Banner ONLY in the browse list.
  * - ZERO ads inside the active quiz player or post-practice summary.
  */
@@ -92,6 +93,7 @@ fun PracticeScreen(
     onOpenNote: (String) -> Unit,
     onRecordPracticeSession: (String, String, List<QuestionModel>, Map<String, QuestionResponseRecord>, Int) -> Unit,
     onOpenFlashcards: () -> Unit,
+    onSetLanguage: (StudyLanguage) -> Unit = {},
     onEnableNotifications: () -> Unit = {},
 ) {
     val colors = DishaTheme.colors
@@ -101,7 +103,14 @@ fun PracticeScreen(
     val adsAllowedHere = adFreeUntil <= nowMs
 
     var selectedPillarId by remember(initialPillarId) { mutableStateOf(initialPillarId) }
-    var setSize by remember { mutableIntStateOf(20) }
+    var setSize by remember(state.preferences.dailyQuestionTarget) {
+        mutableIntStateOf(
+            when (state.preferences.dailyQuestionTarget) {
+                10, 20, 30 -> state.preferences.dailyQuestionTarget
+                else -> 20
+            }
+        )
+    }
     var timedMode by remember { mutableStateOf(false) }
     var activeSessionTitle by remember { mutableStateOf<String?>(null) }
     var activeSessionQuestions by remember { mutableStateOf<List<QuestionModel>>(emptyList()) }
@@ -110,7 +119,7 @@ fun PracticeScreen(
         if (initialBookmarkedOnly) {
             val saved = state.questions.filter { it.isBookmarked }
             activeSessionTitle = "Saved Questions Revision"
-            activeSessionQuestions = saved.take(25)
+            activeSessionQuestions = saved.take(setSize)
         } else if (!initialChapterId.isNullOrBlank()) {
             val ch = state.chapters.firstOrNull { it.id == initialChapterId }
             val qs = state.questions.filter { it.chapterId == initialChapterId }
@@ -162,7 +171,7 @@ fun PracticeScreen(
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
                 NotebookSectionHeader(
@@ -170,7 +179,7 @@ fun PracticeScreen(
                     annotation = if (activePillar == null) {
                         "Choose a subject to practice focused sets with व्याख्या"
                     } else {
-                        "Pick a topic & set size (10, 20, or 25 questions)"
+                        "Pick a topic & set size (10, 20, or 30 questions)"
                     },
                     actionLabel = if (activePillar != null) "All Subjects" else "Saved",
                     onActionClick = {
@@ -182,6 +191,13 @@ fun PracticeScreen(
                         }
                     },
                     underlineColor = colors.blueInk,
+                )
+            }
+
+            item {
+                LanguageSegmentedToggle(
+                    selected = lang,
+                    onSelect = onSetLanguage,
                 )
             }
 
@@ -205,7 +221,7 @@ fun PracticeScreen(
                             color = colors.inkPrimary,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf(10, 20, 25).forEach { count ->
+                            listOf(10, 20, 30).forEach { count ->
                                 NotebookTab(
                                     label = "$count Qs",
                                     selected = setSize == count,
@@ -226,12 +242,13 @@ fun PracticeScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         val pool = if (activePillar != null) {
-                            questionsByPillar[activePillar.id].orEmpty()
+                            val pillarPool = questionsByPillar[activePillar.id].orEmpty()
+                            if (pillarPool.size >= setSize) pillarPool else (pillarPool + state.questions).distinctBy { it.id }
                         } else {
                             state.questions
                         }
                         SketchButton(
-                            text = if (activePillar != null) "Quick ${activePillar.titleHi} Set ($setSize Qs)" else "Quick Mix ($setSize Qs)",
+                            text = if (activePillar != null) "Quick Set ($setSize Qs)" else "Quick Mix ($setSize Qs)",
                             leadingIcon = if (timedMode) Icons.Rounded.Timer else Icons.Rounded.Shuffle,
                             variant = SketchButtonVariant.CORAL,
                             enabled = pool.isNotEmpty(),
@@ -469,9 +486,19 @@ fun PracticeScreen(
                                         onClick = {
                                             activeSessionTitle = bucket.numberedLabel(lang)
                                             val unattempted = bucket.items.filter { it.id !in attemptedIds }
-                                            activeSessionQuestions = (if (unattempted.size >= setSize) unattempted else bucket.items)
+                                            val topicPicked = (if (unattempted.size >= setSize) unattempted else bucket.items)
                                                 .shuffled()
                                                 .take(setSize)
+                                            val pickedIds = topicPicked.map { it.id }.toSet()
+                                            val filled = if (topicPicked.size >= setSize) {
+                                                topicPicked
+                                            } else {
+                                                val needed = setSize - topicPicked.size
+                                                val fromPillar = pillarQs.filter { it.id !in pickedIds }.shuffled()
+                                                val fromRest = state.questions.filter { it.id !in pickedIds && it !in fromPillar }.shuffled()
+                                                topicPicked + (fromPillar + fromRest).take(needed)
+                                            }
+                                            activeSessionQuestions = filled
                                         },
                                         modifier = Modifier.weight(1f),
                                     )

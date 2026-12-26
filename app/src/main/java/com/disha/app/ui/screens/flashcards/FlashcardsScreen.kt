@@ -44,6 +44,7 @@ import com.disha.app.ui.designsystem.HandDrawnDivider
 import com.disha.app.ui.designsystem.IllustratedEmptyState
 import com.disha.app.ui.designsystem.InkBadge
 import com.disha.app.ui.designsystem.InkBadgeTone
+import com.disha.app.ui.designsystem.LanguageSegmentedToggle
 import com.disha.app.ui.designsystem.NotebookSectionHeader
 import com.disha.app.ui.designsystem.PaperBackground
 import com.disha.app.ui.designsystem.PaperPattern
@@ -66,6 +67,7 @@ fun FlashcardsScreen(
     state: DishaAppUiState,
     onBack: () -> Unit,
     onReviewCard: (FlashcardModel, FlashcardRating) -> Unit,
+    onSetLanguage: (StudyLanguage) -> Unit = {},
     onEnableNotifications: () -> Unit = {},
 ) {
     val colors = DishaTheme.colors
@@ -108,7 +110,7 @@ fun FlashcardsScreen(
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
                 Row(
@@ -134,6 +136,13 @@ fun FlashcardsScreen(
                         )
                     }
                 }
+            }
+
+            item {
+                LanguageSegmentedToggle(
+                    selected = lang,
+                    onSelect = onSetLanguage,
+                )
             }
 
             // SM-2 Overview Card (Due Today · New · Mastered)

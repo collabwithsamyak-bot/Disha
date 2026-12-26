@@ -36,6 +36,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.disha.app.data.ads.AdPolicyManager
 import com.disha.app.data.ads.AppSurface
 import com.disha.app.domain.model.StudyCurriculumCatalog
+import com.disha.app.domain.model.StudyLanguage
 import com.disha.app.ui.components.AdMobBannerBar
 import com.disha.app.ui.components.AdMobNativeFeedCard
 import com.disha.app.ui.components.RewardedFocusPassCard
@@ -45,6 +46,7 @@ import com.disha.app.ui.designsystem.EditorialDarkCard
 import com.disha.app.ui.designsystem.HandDrawnDivider
 import com.disha.app.ui.designsystem.InkBadge
 import com.disha.app.ui.designsystem.InkBadgeTone
+import com.disha.app.ui.designsystem.LanguageSegmentedToggle
 import com.disha.app.ui.designsystem.NotebookSectionHeader
 import com.disha.app.ui.designsystem.PaperBackground
 import com.disha.app.ui.designsystem.PaperPattern
@@ -70,7 +72,7 @@ fun HomeScreen(
     onOpenExams: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenProfile: () -> Unit,
-    onStartTest: (String) -> Unit,
+    onStartTest: (String, Int?) -> Unit,
     onOpenTests: () -> Unit,
     onOpenPracticePillar: (String) -> Unit,
     onOpenPracticeChapter: (String) -> Unit,
@@ -78,6 +80,7 @@ fun HomeScreen(
     onOpenFlashcards: () -> Unit,
     onOpenNote: (String) -> Unit,
     onOpenAnalytics: () -> Unit,
+    onSetLanguage: (StudyLanguage) -> Unit = {},
     onUnlockAdFreePass: () -> Unit = {},
 ) {
     val colors = DishaTheme.colors
@@ -92,10 +95,11 @@ fun HomeScreen(
         else -> "Good evening"
     }
 
-    val dailyProgress = if (state.preferences.dailyQuestionTarget <= 0) {
+    val dailyTarget = state.preferences.dailyQuestionTarget.coerceIn(10, 50)
+    val dailyProgress = if (dailyTarget <= 0) {
         0f
     } else {
-        (state.preferences.questionsPracticedToday.toFloat() / state.preferences.dailyQuestionTarget.toFloat()).coerceIn(0f, 1f)
+        (state.preferences.questionsPracticedToday.toFloat() / dailyTarget.toFloat()).coerceIn(0f, 1f)
     }
 
     val activeDraft = state.inProgressTests.maxByOrNull { it.updatedAtMillis }
@@ -109,7 +113,7 @@ fun HomeScreen(
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             // 1. Editorial Masthead
             item {
@@ -126,9 +130,11 @@ fun HomeScreen(
                         DishaBrandMark()
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "DISHA · RAJASTHAN EXAM PREP",
+                                text = "DISHA · RAJASTHAN GK",
                                 style = DishaTheme.typography.badge,
                                 color = colors.coralPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 text = "$greeting, ${state.preferences.displayName}",
@@ -154,19 +160,35 @@ fun HomeScreen(
                 }
             }
 
+            // 1b. Persistent Study Language Switcher (Default: हिन्दी)
+            item {
+                LanguageSegmentedToggle(
+                    selected = lang,
+                    onSelect = onSetLanguage,
+                )
+            }
+
             // 2. "Today's One Thing" Hero Card + Identity Habit Framing + Goal-Gradient Ring
             item {
                 val cal = Calendar.getInstance()
                 val isMonday = cal.get(Calendar.DAY_OF_WEEK) == Calendar.MONDAY
                 val identityLabel = when (exam?.id) {
                     "rpsc-ras" -> "Consistent RAS Aspirant"
-                    "rssb-cet" -> "Focused CET Scholar"
+                    "rpsc-si" -> "Focused SI Aspirant"
+                    "rssb-cet", "rssb-cet-12th" -> "Focused CET Scholar"
                     "raj-patwar" -> "Disciplined Patwar Aspirant"
-                    "reet", "raj-3rd-grade" -> "Dedicated Teaching Aspirant"
+                    "rssb-vdo" -> "Committed VDO Aspirant"
+                    "reet", "raj-3rd-grade", "rpsc-2nd-grade", "rpsc-lecturer" -> "Dedicated Teaching Aspirant"
+                    "rpsc-eo-ro" -> "Focused EO/RO Aspirant"
+                    "rssb-jr-accountant" -> "Focused Accounts Aspirant"
+                    "rssb-ldc" -> "Consistent LDC Aspirant"
+                    "rssb-forest-guard" -> "Dedicated Forest Aspirant"
+                    "raj-police" -> "Disciplined Police Aspirant"
+                    "rssb-ia" -> "Focused IT Aspirant"
                     else -> "Consistent Rajasthan Aspirant"
                 }
                 val dueCount = state.dueFlashcards.size
-                val remainingToday = (state.preferences.dailyQuestionTarget - state.preferences.questionsPracticedToday).coerceAtLeast(0)
+                val remainingToday = (dailyTarget - state.preferences.questionsPracticedToday).coerceAtLeast(0)
                 val urgencyCopy = when {
                     isMonday && state.preferences.questionsPracticedToday == 0 ->
                         "Fresh week start — lock in Day 1 of your weekly Rajasthan GK streak"
@@ -204,12 +226,14 @@ fun HomeScreen(
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = if (draftTest != null) {
-                                    "Resume ${draftTest.titleEn}"
+                                    "Resume ${draftTest.localizedTitle(lang)}"
                                 } else {
-                                    "10-Question Daily Quiz • ~4 min"
+                                    "$dailyTarget-Question Daily Quiz • ~$dailyTarget min"
                                 },
                                 style = DishaTheme.typography.sectionHeader,
                                 color = colors.onDarkAnchor,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
@@ -221,7 +245,7 @@ fun HomeScreen(
                         Spacer(modifier = Modifier.width(12.dp))
                         SketchGoalRing(
                             progress = dailyProgress,
-                            centerValue = "${state.preferences.questionsPracticedToday}/${state.preferences.dailyQuestionTarget}",
+                            centerValue = "${state.preferences.questionsPracticedToday}/$dailyTarget",
                             centerSubtitle = "daily Qs",
                             ringColor = if (dailyProgress >= 1f) colors.successGreen else colors.coralPrimary,
                             trackColor = colors.darkAnchorStroke,
@@ -245,8 +269,11 @@ fun HomeScreen(
                             leadingIcon = Icons.Rounded.PlayArrow,
                             variant = SketchButtonVariant.CORAL,
                             onClick = {
-                                if (primaryTestId != null) onStartTest(primaryTestId)
-                                else onOpenPracticePillar("samanya-gyan")
+                                if (primaryTestId != null) {
+                                    onStartTest(primaryTestId, if (draftTest != null) null else dailyTarget)
+                                } else {
+                                    onOpenPracticePillar("samanya-gyan")
+                                }
                             },
                             modifier = Modifier.weight(1.4f),
                         )
@@ -306,13 +333,13 @@ fun HomeScreen(
                     ) {
                         TintedActionTile(
                             title = "Daily Quiz",
-                            subtitle = "Quick GK & Polity sprint",
+                            subtitle = "$dailyTarget Qs · GK & Polity",
                             badge = "Today",
                             icon = Icons.Rounded.Quiz,
                             tintBackground = colors.tintMint,
                             accentColor = colors.successGreen,
                             onClick = {
-                                if (dailyQuiz != null) onStartTest(dailyQuiz.id)
+                                if (dailyQuiz != null) onStartTest(dailyQuiz.id, dailyTarget)
                                 else onOpenPracticePillar("samanya-gyan")
                             },
                             modifier = Modifier.weight(1f),
@@ -524,7 +551,16 @@ fun HomeScreen(
                 }
             }
 
-            item { Spacer(modifier = Modifier.height(12.dp)) }
+            item {
+                Text(
+                    text = "Disha - Rajasthan GK · Founded by Samyak Panchori",
+                    style = DishaTheme.typography.marginNote,
+                    color = colors.inkTertiary,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            item { Spacer(modifier = Modifier.height(10.dp)) }
         }
     }
 }

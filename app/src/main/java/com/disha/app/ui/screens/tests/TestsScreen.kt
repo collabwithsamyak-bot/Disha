@@ -28,6 +28,8 @@ import com.disha.app.data.ads.AdPolicyManager
 import com.disha.app.data.ads.AppSurface
 import com.disha.app.domain.model.MockTestCategory
 import com.disha.app.domain.model.MockTestModel
+import com.disha.app.domain.model.MockTestQuestionResolver
+import com.disha.app.domain.model.StudyLanguage
 import com.disha.app.domain.scoring.RpscScoringEngine
 import com.disha.app.ui.components.AdMobBannerBar
 import com.disha.app.ui.components.AdMobNativeFeedCard
@@ -37,6 +39,7 @@ import com.disha.app.ui.designsystem.DoodleKind
 import com.disha.app.ui.designsystem.IllustratedEmptyState
 import com.disha.app.ui.designsystem.InkBadge
 import com.disha.app.ui.designsystem.InkBadgeTone
+import com.disha.app.ui.designsystem.LanguageSegmentedToggle
 import com.disha.app.ui.designsystem.NotebookSectionHeader
 import com.disha.app.ui.designsystem.NotebookTab
 import com.disha.app.ui.designsystem.PaperBackground
@@ -50,13 +53,22 @@ import com.disha.app.ui.state.DishaAppUiState
 fun TestsScreen(
     state: DishaAppUiState,
     adPolicyManager: AdPolicyManager,
-    onOpenTestInstructions: (String) -> Unit,
+    onOpenTestInstructions: (String, Int?) -> Unit,
     onOpenAttemptResult: (String) -> Unit,
+    onSetLanguage: (StudyLanguage) -> Unit = {},
     onUnlockAdFreePass: () -> Unit = {},
 ) {
     val colors = DishaTheme.colors
     val lang = state.preferences.language
     var selectedCategory by remember { mutableStateOf<MockTestCategory?>(null) }
+    var selectedQuestionCount by remember(state.preferences.dailyQuestionTarget) {
+        mutableStateOf(
+            when (state.preferences.dailyQuestionTarget) {
+                10, 20, 30, 50 -> state.preferences.dailyQuestionTarget
+                else -> 20
+            }
+        )
+    }
     val adFreeUntil by adPolicyManager.adFreeUntilMillis.collectAsStateWithLifecycle()
     val nowMs = System.currentTimeMillis()
     val isAdFree = adFreeUntil > nowMs
@@ -73,14 +85,50 @@ fun TestsScreen(
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
                 NotebookSectionHeader(
-                    title = "Mock Tests & Real-Exam Simulator",
-                    annotation = "100% ad-free inside exams · Detailed bilingual व्याख्या in solutions",
+                    title = "Mock Tests & Exam Simulator",
+                    annotation = "100% ad-free inside exams · Detailed व्याख्या in solutions",
                     underlineColor = colors.amberHighlight,
                 )
+            }
+
+            item {
+                LanguageSegmentedToggle(
+                    selected = lang,
+                    onSelect = onSetLanguage,
+                )
+            }
+
+            item {
+                SketchCard(
+                    seed = 412,
+                    backgroundColor = colors.paperHighlight,
+                    borderColor = colors.inkStrokeSubtle,
+                    contentPadding = PaddingValues(12.dp),
+                ) {
+                    Text(
+                        text = "Questions per Mock Test",
+                        style = DishaTheme.typography.label,
+                        color = colors.inkPrimary,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        listOf(10, 20, 30, 50).forEach { count ->
+                            NotebookTab(
+                                label = "$count Qs",
+                                selected = selectedQuestionCount == count,
+                                onClick = { selectedQuestionCount = count },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
             }
 
             item {
@@ -117,16 +165,20 @@ fun TestsScreen(
                 }
             } else {
                 itemsIndexed(filteredTests, key = { _, t -> t.id }) { idx, test ->
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    val effectiveCount = selectedQuestionCount.coerceAtMost(state.questions.size.coerceAtLeast(1))
+                    val effectiveMinutes = MockTestQuestionResolver.resolveDurationMinutes(test, effectiveCount)
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         MockTestCatalogCard(
                             test = test,
                             title = test.localizedTitle(lang),
+                            questionCount = effectiveCount,
+                            durationMinutes = effectiveMinutes,
                             hasResume = inProgressByTestId.containsKey(test.id),
                             latestScoreLabel = latestAttemptByTestId[test.id]?.let { att ->
                                 "Last: ${RpscScoringEngine.formatScore(att.score)}/${RpscScoringEngine.formatScore(att.maxScore)}"
                             },
                             latestAttemptId = latestAttemptByTestId[test.id]?.attemptId,
-                            onStartOrResume = { onOpenTestInstructions(test.id) },
+                            onStartOrResume = { onOpenTestInstructions(test.id, selectedQuestionCount) },
                             onOpenResult = onOpenAttemptResult,
                         )
                         if (!isAdFree && adPolicyManager.isNativeAdAllowed(AppSurface.TEST_LIST, idx + 1, nowMs)) {
@@ -161,6 +213,8 @@ fun TestsScreen(
 private fun MockTestCatalogCard(
     test: MockTestModel,
     title: String,
+    questionCount: Int,
+    durationMinutes: Int,
     hasResume: Boolean,
     latestScoreLabel: String?,
     latestAttemptId: String?,
@@ -177,7 +231,7 @@ private fun MockTestCatalogCard(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             InkBadge(
@@ -199,7 +253,7 @@ private fun MockTestCatalogCard(
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = "${test.questionIds.size} Questions · ${test.durationMinutes} min · Marking: ${test.markingScheme.formattedSummary()}",
+            text = "$questionCount Questions · $durationMinutes min · Marking: ${test.markingScheme.formattedSummary()}",
             style = DishaTheme.typography.bodySmall,
             color = colors.inkSecondary,
         )

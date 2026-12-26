@@ -1,60 +1,55 @@
-<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Outer editorial compass dial ring (radius 26.5dp, generous margin inside 33dp Android safe zone) -->
-    <path
-        android:pathData="M54,27.5 A26.5,26.5 0 1,1 53.99,27.5 Z"
-        android:strokeWidth="1.7"
-        android:strokeColor="#52F0EAE0" />
+    <!--
+        Disha - Rajasthan GK Competitive Exam Emblem (generous safe margin inside 66dp circle: x in [32..76], y in [25..83])
+        Authoritative Academic Shield + Open Study Book + Rising Guiding Compass Arrow (दिशा)
+    -->
 
-    <!-- Subtle inner dial hairline ring -->
+    <!-- Outer academic shield silhouette -->
     <path
-        android:pathData="M54,34 A20,20 0 1,1 53.99,34 Z"
-        android:strokeWidth="0.9"
-        android:strokeColor="#2AF0EAE0" />
+        android:fillColor="#162C4E"
+        android:pathData="M54,25.5 L75.5,32.5 L75.5,55 C75.5,68.2 66.2,77.8 54,82.5 C41.8,77.8 32.5,68.2 32.5,55 L32.5,32.5 Z"
+        android:strokeWidth="2.4"
+        android:strokeColor="#F5B041"
+        android:strokeLineJoin="round" />
 
-    <!-- Cardinal N / E / S / W compass ticks (strictly within 24..84 for zero clipping on parallax) -->
+    <!-- Guiding Compass / Direction Needle rising from the book spine -->
     <path
-        android:pathData="M54,24.2 L54,29.4 M54,78.6 L54,83.8 M24.2,54 L29.4,54 M78.6,54 L83.8,54"
-        android:strokeWidth="2.0"
-        android:strokeColor="#CCFAF9F5"
-        android:strokeLineCap="round" />
+        android:fillColor="#F59E0B"
+        android:pathData="M54,31.5 L61.8,52.5 L54,49.3 Z" />
+    <path
+        android:fillColor="#EF6C42"
+        android:pathData="M54,31.5 L46.2,52.5 L54,49.3 Z" />
+    <path
+        android:fillColor="#FFFBEB"
+        android:pathData="M54,36.8 L55.9,45.8 L54,47.3 L52.1,45.8 Z" />
 
-    <!-- Secondary 4-point guiding star rays (N/S/E/W) in soft warm ivory -->
+    <!-- Open Competitive-Exam Book (Left & Right Pages) -->
     <path
-        android:fillColor="#52FAF9F5"
-        android:pathData="M54,36 L57.2,50.8 L72,54 L57.2,57.2 L54,72 L50.8,57.2 L36,54 L50.8,50.8 Z" />
+        android:fillColor="#FFFDF7"
+        android:pathData="M52.9,54.8 C48.2,51.8 42.4,51.5 38.2,52.7 L38.2,68.2 C42.6,67.0 48.2,67.6 52.9,70.6 Z" />
+    <path
+        android:fillColor="#F3ECDC"
+        android:pathData="M55.1,54.8 C59.8,51.8 65.6,51.5 69.8,52.7 L69.8,68.2 C65.4,67.0 59.8,67.6 55.1,70.6 Z" />
 
-    <!-- Primary Compass Needle — Lower-Left (SW) Anchor Half in Archival Ivory + Warm Parchment -->
+    <!-- Book bottom gold cover edge -->
     <path
-        android:fillColor="#FFFAF9F5"
-        android:pathData="M54,54 L38.1,69.9 L47.2,47.2 Z" />
-    <path
-        android:fillColor="#FFD4CEC2"
-        android:pathData="M54,54 L60.8,60.8 L38.1,69.9 Z" />
+        android:fillColor="#00000000"
+        android:pathData="M37.5,69.8 C42.8,68.5 48.8,69.2 54,72.7 C59.2,69.2 65.2,68.5 70.5,69.8"
+        android:strokeWidth="2.3"
+        android:strokeColor="#F5B041"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
 
-    <!-- Primary Compass Needle — Upper-Right (NE) Direction Half in Disha Terracotta Coral -->
+    <!-- Center compass pivot pin -->
     <path
-        android:fillColor="#FFE59477"
-        android:pathData="M54,54 L47.2,47.2 L69.9,38.1 Z" />
+        android:fillColor="#12203A"
+        android:pathData="M54,46.8 A2.4,2.4 0 1,1 53.99,46.8 Z" />
     <path
-        android:fillColor="#FFCC785C"
-        android:pathData="M54,54 L69.9,38.1 L60.8,60.8 Z" />
-
-    <!-- Guiding North-East beacon dot sitting cleanly on the compass bezel -->
-    <path
-        android:fillColor="#FFCC785C"
-        android:pathData="M72.7,33.2 A2.1,2.1 0 1,1 72.69,33.2 Z" />
-
-    <!-- Precision center pivot ring -->
-    <path
-        android:fillColor="#FFFAF9F5"
-        android:pathData="M54,49.1 A4.9,4.9 0 1,1 53.99,49.1 Z" />
-    <path
-        android:fillColor="#FF181715"
-        android:pathData="M54,51.5 A2.5,2.5 0 1,1 53.99,51.5 Z" />
+        android:fillColor="#FFFDF7"
+        android:pathData="M54,47.8 A1.4,1.4 0 1,1 53.99,47.8 Z" />
 </vector>

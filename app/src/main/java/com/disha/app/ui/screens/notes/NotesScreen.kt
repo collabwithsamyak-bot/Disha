@@ -72,6 +72,7 @@ fun NotesScreen(
     onUpdateReadingProgress: (String, Float) -> Unit,
     onAddHighlight: (StudyNoteModel, String) -> Unit,
     onSetFontSize: (Float) -> Unit,
+    onSetLanguage: (com.disha.app.domain.model.StudyLanguage) -> Unit = {},
     onSavePersonalNote: (String, String, String, String, String) -> Unit,
     onDeletePersonalNote: (String) -> Unit,
 ) {
@@ -99,6 +100,7 @@ fun NotesScreen(
             language = lang,
             onBack = { openedNoteId = null },
             onSetFontSize = onSetFontSize,
+            onSetLanguage = onSetLanguage,
             onToggleBookmark = { onToggleNoteBookmark(openedNote.id, openedNote.isBookmarked) },
             onUpdateProgress = { progress -> onUpdateReadingProgress(openedNote.id, progress) },
             onAddHighlight = { highlight -> onAddHighlight(openedNote, highlight) },
@@ -507,57 +509,89 @@ private fun NoteReaderView(
     language: com.disha.app.domain.model.StudyLanguage,
     onBack: () -> Unit,
     onSetFontSize: (Float) -> Unit,
+    onSetLanguage: (com.disha.app.domain.model.StudyLanguage) -> Unit,
     onToggleBookmark: () -> Unit,
     onUpdateProgress: (Float) -> Unit,
     onAddHighlight: (String) -> Unit,
 ) {
     val colors = DishaTheme.colors
     var customHighlight by remember { mutableStateOf("") }
+    val resolvedTitle = note.localizedTitle(language).trim()
+    val resolvedTopic = note.topic.trim()
+    val normTitle = resolvedTitle.lowercase().replace(Regex("\\s+"), " ")
+    val normTopic = resolvedTopic.lowercase().replace(Regex("\\s+"), " ")
+    val showTopicEyebrow = resolvedTopic.isNotBlank() &&
+        normTopic != normTitle &&
+        !normTitle.contains(normTopic) &&
+        !normTopic.contains(normTitle)
 
     PaperBackground(pattern = PaperPattern.RULED, showMarginLine = true) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // Compact utility bar: Back on left, A- / A+ / Bookmark cleanly grouped on right
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     SketchIconButton(
                         icon = Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescription = "Back to notes",
                         onClick = onBack,
                     )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = note.topic,
-                            style = DishaTheme.typography.marginNote,
-                            color = colors.blueInk,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        SketchButton(
+                            text = "A-",
+                            variant = SketchButtonVariant.SECONDARY,
+                            onClick = { onSetFontSize(fontSizeSp - 1.5f) },
                         )
-                        Text(
-                            text = note.localizedTitle(language),
-                            style = DishaTheme.typography.cardTitle,
-                            color = colors.inkPrimary,
+                        SketchButton(
+                            text = "A+",
+                            variant = SketchButtonVariant.SECONDARY,
+                            onClick = { onSetFontSize(fontSizeSp + 1.5f) },
+                        )
+                        SketchIconButton(
+                            icon = if (note.isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                            contentDescription = "Toggle note bookmark",
+                            selected = note.isBookmarked,
+                            onClick = onToggleBookmark,
                         )
                     }
-                    SketchButton(
-                        text = "A-",
-                        variant = SketchButtonVariant.SECONDARY,
-                        onClick = { onSetFontSize(fontSizeSp - 1.5f) },
+                }
+            }
+
+            // Full-width, never-squeezed, non-duplicated chapter title + compact language switcher
+            item {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (showTopicEyebrow) {
+                        Text(
+                            text = resolvedTopic,
+                            style = DishaTheme.typography.badge,
+                            color = colors.blueInk,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text(
+                        text = resolvedTitle,
+                        style = DishaTheme.typography.sectionHeader,
+                        color = colors.inkPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    SketchButton(
-                        text = "A+",
-                        variant = SketchButtonVariant.SECONDARY,
-                        onClick = { onSetFontSize(fontSizeSp + 1.5f) },
-                    )
-                    SketchIconButton(
-                        icon = if (note.isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                        contentDescription = "Toggle note bookmark",
-                        selected = note.isBookmarked,
-                        onClick = onToggleBookmark,
+                    com.disha.app.ui.designsystem.LanguageSegmentedToggle(
+                        selected = language,
+                        onSelect = onSetLanguage,
                     )
                 }
             }

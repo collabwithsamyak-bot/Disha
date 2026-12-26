@@ -85,6 +85,12 @@ class DishaRepository(
 
     fun buildGoogleOAuthUrl(): String? = supabaseGateway.buildGoogleOAuthUrl()
 
+    suspend fun checkGoogleProviderEnabled(): Pair<Boolean, String?> =
+        supabaseGateway.checkGoogleProviderEnabled()
+
+    suspend fun resendConfirmationEmail(email: String): AuthSessionResult =
+        supabaseGateway.resendConfirmationEmail(email)
+
     val examsFlow: Flow<List<ExamModel>> = db.examDao().observeExams().map { list -> list.map { it.toModel() } }
     val subjectsFlow: Flow<List<SubjectModel>> = db.examDao().observeSubjects().map { list -> list.map { it.toModel() } }
     val chaptersFlow: Flow<List<ChapterModel>> = db.examDao().observeChapters().map { list -> list.map { it.toModel() } }
@@ -106,7 +112,8 @@ class DishaRepository(
     }
 
     suspend fun ensureSeeded() {
-        if (db.examDao().countExams() == 0) {
+        val existingExamCount = db.examDao().countExams()
+        if (existingExamCount == 0) {
             db.examDao().insertExams(SeedDataProvider.exams.map { it.toEntity() })
             db.examDao().insertSubjects(SeedDataProvider.subjects.map { it.toEntity() })
             db.examDao().insertChapters(SeedDataProvider.chapters.map { it.toEntity() })
@@ -115,6 +122,10 @@ class DishaRepository(
             db.noteDao().upsertNotes(SeedDataProvider.notes.map { it.toEntity() })
             db.flashcardDao().upsertFlashcards(SeedDataProvider.flashcards.map { it.toEntity() })
             db.packDao().upsertPacks(SeedDataProvider.contentPacks.map { it.toEntity() })
+        } else if (existingExamCount < SeedDataProvider.exams.size) {
+            // Upgrade existing installs cleanly with newly added RPSC & RSSB Rajasthan exams
+            db.examDao().insertExams(SeedDataProvider.exams.map { it.toEntity() })
+            db.examDao().insertSubjects(SeedDataProvider.subjects.map { it.toEntity() })
         }
         if (db.userPrefsDao().getPreferences() == null) {
             db.userPrefsDao().upsertPreferences(UserPreferencesModel().toEntity())

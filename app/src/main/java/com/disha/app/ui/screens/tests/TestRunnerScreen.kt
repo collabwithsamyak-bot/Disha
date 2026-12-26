@@ -41,9 +41,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.disha.app.data.repository.InProgressTestSnapshot
 import com.disha.app.domain.model.MockTestModel
+import com.disha.app.domain.model.MockTestQuestionResolver
 import com.disha.app.domain.model.PaletteQuestionState
 import com.disha.app.domain.model.QuestionModel
 import com.disha.app.domain.model.QuestionResponseRecord
@@ -54,6 +57,7 @@ import com.disha.app.ui.designsystem.HandDrawnDivider
 import com.disha.app.ui.designsystem.IllustratedEmptyState
 import com.disha.app.ui.designsystem.InkBadge
 import com.disha.app.ui.designsystem.InkBadgeTone
+import com.disha.app.ui.designsystem.LanguageSegmentedToggle
 import com.disha.app.ui.designsystem.NotebookSectionHeader
 import com.disha.app.ui.designsystem.NotebookTab
 import com.disha.app.ui.designsystem.PaperBackground
@@ -76,9 +80,12 @@ import java.util.Locale
 @Composable
 fun TestRunnerScreen(
     test: MockTestModel?,
-    questions: List<QuestionModel>,
+    allQuestions: List<QuestionModel>,
+    initialRequestedCount: Int?,
+    userDailyTarget: Int,
     existingSnapshot: InProgressTestSnapshot?,
     defaultLanguage: StudyLanguage,
+    onSetLanguage: (StudyLanguage) -> Unit = {},
     onToggleBookmark: (String, Boolean) -> Unit,
     onSaveSnapshot: (InProgressTestSnapshot) -> Unit,
     onSubmitTest: (MockTestModel, List<QuestionModel>, Map<String, QuestionResponseRecord>, Int, Boolean) -> Unit,
@@ -86,7 +93,7 @@ fun TestRunnerScreen(
 ) {
     val colors = DishaTheme.colors
 
-    if (test == null || questions.isEmpty()) {
+    if (test == null || allQuestions.isEmpty()) {
         PaperBackground(pattern = PaperPattern.CLEAN) {
             Box(
                 modifier = Modifier
@@ -106,13 +113,31 @@ fun TestRunnerScreen(
         return
     }
 
+    val initialTarget = initialRequestedCount
+        ?.takeIf { it > 0 }
+        ?: MockTestQuestionResolver.defaultTargetCount(test, userDailyTarget)
+    var selectedCount by remember(test.id, initialTarget) { mutableIntStateOf(initialTarget) }
+
+    val questions = remember(test.id, allQuestions, selectedCount) {
+        MockTestQuestionResolver.resolveQuestions(
+            test = test,
+            allQuestions = allQuestions,
+            targetCount = selectedCount,
+        )
+    }
+    val effectiveDurationMinutes = remember(test.id, questions.size) {
+        MockTestQuestionResolver.resolveDurationMinutes(test, questions.size)
+    }
+
     var started by remember(test.id) { mutableStateOf(existingSnapshot != null) }
     var agreedInstructions by remember(test.id) { mutableStateOf(false) }
-    var language by remember(test.id) { mutableStateOf(defaultLanguage) }
+    var language by remember(test.id, defaultLanguage) { mutableStateOf(defaultLanguage) }
 
-    val totalSeconds = test.durationMinutes * 60
+    val totalSeconds = effectiveDurationMinutes * 60
     var currentIndex by remember(test.id) { mutableIntStateOf(existingSnapshot?.currentQuestionIndex ?: 0) }
-    var remainingSeconds by remember(test.id) { mutableIntStateOf(existingSnapshot?.remainingSeconds ?: totalSeconds) }
+    var remainingSeconds by remember(test.id, totalSeconds) {
+        mutableIntStateOf(existingSnapshot?.remainingSeconds ?: totalSeconds)
+    }
     var elapsedSeconds by remember(test.id) { mutableIntStateOf(existingSnapshot?.elapsedSeconds ?: 0) }
     val responses = remember(test.id) {
         mutableStateMapOf<String, QuestionResponseRecord>().apply {
@@ -183,8 +208,8 @@ fun TestRunnerScreen(
         PaperBackground(pattern = PaperPattern.RULED) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item {
                     Row(
@@ -200,20 +225,29 @@ fun TestRunnerScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Examination Instructions",
-                                style = DishaTheme.typography.sectionHeader,
+                                style = DishaTheme.typography.sectionHeader.copy(fontSize = 18.sp, lineHeight = 24.sp),
                                 color = colors.inkPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 text = test.localizedTitle(language),
                                 style = DishaTheme.typography.bodySmall,
                                 color = colors.inkSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
                 }
 
                 item {
-                    SketchCard(seed = 701, backgroundColor = colors.paperHighlight, accentStripColor = colors.blueInk) {
+                    SketchCard(
+                        seed = 701,
+                        backgroundColor = colors.paperHighlight,
+                        accentStripColor = colors.blueInk,
+                        contentPadding = PaddingValues(14.dp),
+                    ) {
                         Text(
                             text = "Paper Blueprint & Marking Scheme",
                             style = DishaTheme.typography.cardTitle,
@@ -222,40 +256,75 @@ fun TestRunnerScreen(
                         Spacer(modifier = Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             InkBadge(text = "${questions.size} Questions", tone = InkBadgeTone.BLUE_INK)
-                            InkBadge(text = "${test.durationMinutes} Minutes", tone = InkBadgeTone.AMBER)
+                            InkBadge(text = "$effectiveDurationMinutes Minutes", tone = InkBadgeTone.AMBER)
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "Select Question Count",
+                            style = DishaTheme.typography.badge,
+                            color = colors.inkSecondary,
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            listOf(10, 20, 30, 50).forEach { count ->
+                                NotebookTab(
+                                    label = "$count Qs",
+                                    selected = selectedCount == count,
+                                    onClick = {
+                                        selectedCount = count
+                                        remainingSeconds = MockTestQuestionResolver.resolveDurationMinutes(
+                                            test,
+                                            count.coerceAtMost(allQuestions.size),
+                                        ) * 60
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                        if (allQuestions.size < selectedCount) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Showing all ${questions.size} locally synced questions. More packs sync automatically in the background.",
+                                style = DishaTheme.typography.badge,
+                                color = colors.coralPrimary,
+                            )
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
                             text = "• Correct Answer: +${String.format(Locale.US, "%.2f", test.markingScheme.correctMarks)} marks\n" +
                                 "• Incorrect Answer: -${String.format(Locale.US, "%.2f", test.markingScheme.negativeMarks)} marks (${test.markingScheme.formattedSummary()})\n" +
                                 "• Unanswered: ${String.format(Locale.US, "%.2f", test.markingScheme.unansweredMarks)} marks\n" +
-                                "• Auto-Save & Auto-Submit: Answers save continuously; test auto-submits when timer hits 00:00.\n" +
-                                "• Answered & Marked for Review questions ARE evaluated in final scoring.",
-                            style = DishaTheme.typography.body,
+                                "• Auto-Save & Auto-Submit when timer hits 00:00.\n" +
+                                "• Answered & Marked for Review questions ARE evaluated.",
+                            style = DishaTheme.typography.bodySmall,
                             color = colors.inkPrimary,
                         )
                     }
                 }
 
                 item {
-                    SketchCard(seed = 702) {
+                    SketchCard(seed = 702, contentPadding = PaddingValues(14.dp)) {
                         Text(
-                            text = "Default Test Language (switchable anytime)",
+                            text = "Test Language (default: हिन्दी · switchable anytime)",
                             style = DishaTheme.typography.label,
                             color = colors.inkSecondary,
                         )
-                        StudyLanguage.entries.forEach { optionLang ->
-                            SketchRadioButton(
-                                selected = language == optionLang,
-                                onClick = { language = optionLang },
-                                label = optionLang.displayLabel,
-                            )
-                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        LanguageSegmentedToggle(
+                            selected = language,
+                            onSelect = { chosen ->
+                                language = chosen
+                                onSetLanguage(chosen)
+                            },
+                        )
                     }
                 }
 
                 item {
-                    SketchCard(seed = 703) {
+                    SketchCard(seed = 703, contentPadding = PaddingValues(14.dp)) {
                         SketchCheckbox(
                             checked = agreedInstructions,
                             onCheckedChange = { agreedInstructions = it },
@@ -263,7 +332,7 @@ fun TestRunnerScreen(
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         SketchButton(
-                            text = "Begin Mock Test",
+                            text = "Begin Mock Test (${questions.size} Qs)",
                             variant = SketchButtonVariant.CORAL,
                             enabled = agreedInstructions,
                             onClick = {
@@ -281,7 +350,9 @@ fun TestRunnerScreen(
     }
 
     // ---- Step 2: Active Full-Screen CBT Runner ----
-    val activeQuestion = questions[currentIndex]
+    val safeIndex = currentIndex.coerceIn(0, questions.lastIndex)
+    if (safeIndex != currentIndex) currentIndex = safeIndex
+    val activeQuestion = questions[safeIndex]
     val activeResponse = responses[activeQuestion.id] ?: QuestionResponseRecord(
         questionId = activeQuestion.id,
         subjectId = activeQuestion.subjectId,

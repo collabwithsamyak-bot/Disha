@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material3.Text
@@ -31,6 +32,7 @@ import com.disha.app.ui.designsystem.DishaTheme
 import com.disha.app.ui.designsystem.HandDrawnDivider
 import com.disha.app.ui.designsystem.InkBadge
 import com.disha.app.ui.designsystem.InkBadgeTone
+import com.disha.app.ui.designsystem.LanguageSegmentedToggle
 import com.disha.app.ui.designsystem.NotebookSectionHeader
 import com.disha.app.ui.designsystem.PaperBackground
 import com.disha.app.ui.designsystem.PaperPattern
@@ -57,6 +59,7 @@ fun ProfileScreen(
     onSetDailyTarget: (Int) -> Unit,
     onSetNotifications: (Boolean) -> Unit,
     onDownloadPack: (ContentPackModel) -> Unit,
+    onGoogleSignIn: ((String) -> Unit) -> Unit = { open -> googleOAuthUrl?.let(open) },
     onSignIn: (String, String, String) -> Unit,
     onSignInAnonymously: (String) -> Unit,
     onSignOut: () -> Unit,
@@ -125,6 +128,7 @@ fun ProfileScreen(
                             text = "Target: ${state.selectedExam?.nameEn ?: "Pick Exam"}",
                             variant = SketchButtonVariant.ACCENT,
                             onClick = onOpenExams,
+                            modifier = Modifier.weight(1f),
                         )
                     }
 
@@ -196,7 +200,9 @@ fun ProfileScreen(
                             SketchButton(
                                 text = "Continue with Google",
                                 variant = SketchButtonVariant.SECONDARY,
-                                onClick = { uriHandler.openUri(googleOAuthUrl) },
+                                onClick = {
+                                    onGoogleSignIn { verifiedUrl -> uriHandler.openUri(verifiedUrl) }
+                                },
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
@@ -207,16 +213,14 @@ fun ProfileScreen(
             // Language & Theme Preferences
             item {
                 SketchCard(seed = 610) {
-                    Text("Study Language", style = DishaTheme.typography.cardTitle, color = colors.inkPrimary)
-                    StudyLanguage.entries.forEach { lang ->
-                        SketchRadioButton(
-                            selected = prefs.language == lang,
-                            onClick = { onSetLanguage(lang) },
-                            label = lang.displayLabel,
-                        )
-                    }
-
+                    Text("Study Language (Default: हिन्दी)", style = DishaTheme.typography.cardTitle, color = colors.inkPrimary)
                     Spacer(modifier = Modifier.height(8.dp))
+                    LanguageSegmentedToggle(
+                        selected = prefs.language,
+                        onSelect = onSetLanguage,
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
                     HandDrawnDivider(seed = 611)
                     Spacer(modifier = Modifier.height(8.dp))
 
@@ -343,6 +347,56 @@ fun ProfileScreen(
                             )
                         }
                     }
+                }
+            }
+
+            // Feedback & Support + Founder Credit
+            item {
+                SketchCard(
+                    seed = 705,
+                    backgroundColor = colors.tintSky,
+                    borderColor = colors.blueInk.copy(alpha = 0.4f),
+                    accentStripColor = colors.blueInk,
+                    contentPadding = PaddingValues(14.dp),
+                ) {
+                    Text(
+                        text = "Feedback & Suggestions",
+                        style = DishaTheme.typography.cardTitle,
+                        color = colors.inkPrimary,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Found a question typo, bug, or feature idea? Message directly on Telegram.",
+                        style = DishaTheme.typography.bodySmall,
+                        color = colors.inkSecondary,
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    SketchButton(
+                        text = "Feedback: t.me/its4samyak",
+                        leadingIcon = Icons.AutoMirrored.Rounded.Send,
+                        variant = SketchButtonVariant.ACCENT,
+                        onClick = { uriHandler.openUri("https://t.me/its4samyak") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+
+            item {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = "Disha - Rajasthan GK",
+                        style = DishaTheme.typography.badge,
+                        color = colors.inkSecondary,
+                    )
+                    Text(
+                        text = "Founder: Samyak Panchori · Feedback: t.me/its4samyak",
+                        style = DishaTheme.typography.marginNote,
+                        color = colors.inkTertiary,
+                    )
                 }
             }
 
