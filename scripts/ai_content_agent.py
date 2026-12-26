@@ -61,13 +61,32 @@ from typing import Any
 
 VALID_EXAM_IDS = {
     "rpsc-ras",
+    "rpsc-si",
     "rssb-cet",
+    "rssb-cet-12th",
     "raj-patwar",
+    "rssb-vdo",
     "reet",
     "raj-3rd-grade",
-    "raj-police",
+    "rpsc-2nd-grade",
     "rpsc-lecturer",
+    "rssb-jr-accountant",
+    "rssb-ldc",
+    "rpsc-eo-ro",
+    "rssb-forest-guard",
+    "raj-police",
+    "rssb-ia",
+    "rssb-pashu-parichar",
 }
+
+CANONICAL_CHAPTER_IDS: set[str] = (
+    {f"ch-bhugol-{i:02d}" for i in range(1, 14)}
+    | {f"ch-arthvyavastha-{i:02d}" for i in range(1, 16)}
+    | {f"ch-rajvyavastha-{i:02d}" for i in range(1, 13)}
+    | {f"ch-itihas-{i:02d}" for i in range(1, 14)}
+    | {f"ch-kala-{i:02d}" for i in range(1, 26)}
+    | {f"ch-gk-{i:02d}" for i in range(1, 7)}
+)
 
 SUBJECT_CHAPTERS: dict[str, list[str]] = {
     "raj-history": ["ch-mewar-marwar", "ch-forts-culture", "ch-1857-prajamandal"],
@@ -245,8 +264,12 @@ def validate_and_normalize_question(
         return None, f"invalid subjectId '{subject_id}'"
 
     valid_chapters = SUBJECT_CHAPTERS[subject_id]
-    if chapter_id not in valid_chapters:
-        chapter_id = fallback_chapter_id if fallback_chapter_id in valid_chapters else valid_chapters[0]
+    if chapter_id not in valid_chapters and chapter_id not in CANONICAL_CHAPTER_IDS:
+        chapter_id = (
+            fallback_chapter_id
+            if (fallback_chapter_id in valid_chapters or fallback_chapter_id in CANONICAL_CHAPTER_IDS)
+            else valid_chapters[0]
+        )
 
     stem_en = str(raw.get("stemEn") or "").strip()
     stem_hi = str(raw.get("stemHi") or "").strip()
@@ -430,11 +453,75 @@ def validate_and_normalize_flashcard(
 # ---------------------------------------------------------------------------
 
 
+BANNED_OPTION_SUBSTRINGS = (
+    "उपर्युक्त सभी",
+    "उपरोक्त सभी",
+    "ये सभी",
+    "इनमें से कोई नहीं",
+    "उपर्युक्त में से कोई नहीं",
+    "अनुत्तरित प्रश्न",
+    "all of the above",
+    "none of the above",
+)
+
+
+def is_question_already_audited(q: dict[str, Any]) -> bool:
+    """Return True when a live question already satisfies full audited bilingual Disha quality.
+
+    Prevents nightly backfill runs from wasting Gemini quota re-auditing questions that were
+    already audited in-session (e.g., Slices 01-04 of raj-bhugol-v1) or verbatim 2026 PYQs.
+    """
+    if not isinstance(q, dict):
+        return False
+    stem_hi = str(q.get("stemHi") or "").strip()
+    stem_en = str(q.get("stemEn") or "").strip()
+    exp_hi = str(q.get("explanationHi") or "").strip()
+    exp_en = str(q.get("explanationEn") or "").strip()
+    opts_hi = q.get("optionsHi")
+    opts_en = q.get("optionsEn")
+
+    if not stem_hi or not stem_en or stem_hi == stem_en:
+        return False
+    if not re.search(r"[\u0900-\u097F]", stem_hi):
+        return False
+    if not re.search(r"[A-Za-z]{4,}", stem_en):
+        return False
+    if re.search(r"[\u0900-\u097F]", stem_en):
+        return False
+    if is_weak_explanation(exp_hi) or is_weak_explanation(exp_en):
+        return False
+    if not re.search(r"[\u0900-\u097F]", exp_hi) or not re.search(r"[A-Za-z]{4,}", exp_en):
+        return False
+    if "उपर्युक्त प्रश्न की व्याख्या देखें" in exp_hi:
+        return False
+    if not isinstance(opts_hi, list) or not isinstance(opts_en, list) or len(opts_hi) != 4 or len(opts_en) != 4:
+        return False
+    for opt in opts_hi + opts_en:
+        low = str(opt).strip().lower()
+        if not low:
+            return False
+        if any(banned in low for banned in BANNED_OPTION_SUBSTRINGS):
+            return False
+    # Ensure optionsEn are not raw Devanagari copies of optionsHi
+    if any(re.search(r"[\u0900-\u097F]", str(o)) for o in opts_en):
+        return False
+    return True
+
+
 class BackfillCheckpointStore:
     """Persists per-pack audited question IDs and validated upgrades atomically across runs."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, baseline_path: Path | None = None) -> None:
         self.path = path
+        self.baseline_completed: dict[str, dict[str, Any]] = {}
+        if baseline_path is not None and baseline_path.exists():
+            try:
+                bl = json.loads(baseline_path.read_text(encoding="utf-8"))
+                if isinstance(bl, dict) and isinstance(bl.get("completed_packs"), dict):
+                    self.baseline_completed = bl["completed_packs"]
+            except Exception:
+                self.baseline_completed = {}
+
         self.data: dict[str, Any] = {"version": 1, "packs": {}}
         if path.exists():
             try:
@@ -443,6 +530,16 @@ class BackfillCheckpointStore:
                     self.data = loaded
             except Exception:
                 self.data = {"version": 1, "packs": {}}
+
+    def is_pack_completed(self, pack_id: str, live_sha256: str) -> bool:
+        bl = self.baseline_completed.get(pack_id)
+        if isinstance(bl, dict) and bl.get("sha256_checksum") == live_sha256:
+            return True
+        entry = self.data.get("packs", {}).get(pack_id)
+        if isinstance(entry, dict) and entry.get("completed") is True:
+            if entry.get("published_sha256") == live_sha256 or entry.get("source_sha256") == live_sha256:
+                return True
+        return False
 
     def get_pack_state(self, pack_id: str, source_sha256: str) -> dict[str, Any]:
         packs = self.data.setdefault("packs", {})
@@ -469,6 +566,20 @@ class BackfillCheckpointStore:
             self.data["packs"][pack_id]["completed"] = True
             self.data["packs"][pack_id]["updated_at_utc"] = dt.datetime.now(dt.timezone.utc).isoformat()
             self.save()
+
+    def mark_pack_published(self, pack_id: str, new_sha256: str, new_version: int) -> None:
+        """Record the newly published SHA-256 and mark completed so future runs never re-audit it."""
+        packs = self.data.setdefault("packs", {})
+        packs[pack_id] = {
+            "source_sha256": new_sha256,
+            "published_sha256": new_sha256,
+            "published_version": new_version,
+            "audited_ids": [],
+            "updated_questions": {},
+            "completed": True,
+            "updated_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
+        }
+        self.save()
 
     def clear_pack(self, pack_id: str) -> None:
         if pack_id in self.data.get("packs", {}):
@@ -1827,7 +1938,8 @@ def run_agent(args: argparse.Namespace) -> int:
     )
     print(f"  -> Selected target packs ({len(target_ids)}): {target_ids}")
 
-    checkpoint = BackfillCheckpointStore(checkpoint_path) if args.backfill_all else None
+    baseline_path = agent_dir / "backfill_baseline.json"
+    checkpoint = BackfillCheckpointStore(checkpoint_path, baseline_path=baseline_path) if args.backfill_all else None
     catalog_by_id = {c["pack_id"]: c for c in catalog}
     pack_stats: list[PackRunStats] = []
     pattern_notes: list[str] = []
@@ -1868,6 +1980,13 @@ def run_agent(args: argparse.Namespace) -> int:
         )
 
         if args.backfill_all and checkpoint is not None:
+            if checkpoint.is_pack_completed(pid, entry["sha256_checksum"]):
+                st.backfill_complete = True
+                st.resumed_from_checkpoint = len(questions)
+                print(f"  -> [skip] '{pid}' v{st.old_version} ({len(questions)} Qs) already 100% audited & published; 0 Gemini calls.")
+                pack_stats.append(st)
+                continue
+
             # Resumable 100% MCQ backfill in 50-100 question batches
             cp_state = checkpoint.get_pack_state(pid, entry["sha256_checksum"])
             audited_ids: set[str] = set(cp_state.get("audited_ids") or [])
@@ -1879,6 +1998,14 @@ def run_agent(args: argparse.Namespace) -> int:
                 for qid, upd in cached_updates.items():
                     if qid in q_idx_by_id:
                         questions[q_idx_by_id[qid]] = upd
+
+            # Auto-skip questions already verified bilingual & clean in live pack (e.g., partial live deploys / verbatim 2026 PYQs)
+            pre_clean_ids = {q["id"] for q in questions if q["id"] not in audited_ids and is_question_already_audited(q)}
+            if pre_clean_ids:
+                audited_ids.update(pre_clean_ids)
+                cp_state["audited_ids"] = sorted(audited_ids)
+                checkpoint.save()
+
             st.resumed_from_checkpoint = len(audited_ids)
             st.fixed = int(cp_state.get("fixed_count", 0))
             st.upgraded_pattern = int(cp_state.get("upgraded_count", 0))
@@ -1891,8 +2018,8 @@ def run_agent(args: argparse.Namespace) -> int:
             total_batches_for_pack = math.ceil(len(remaining_qs) / backfill_batch_size) if remaining_qs else 0
             print(
                 f"  -> Backfilling '{pid}': {len(questions)} total Qs, "
-                f"{len(audited_ids)} already checkpointed, {len(remaining_qs)} remaining "
-                f"({total_batches_for_pack} batch(es) of {backfill_batch_size})"
+                f"{len(audited_ids)} already audited/checkpointed ({len(pre_clean_ids)} pre-verified live), "
+                f"{len(remaining_qs)} remaining ({total_batches_for_pack} batch(es) of {backfill_batch_size})"
             )
 
             hit_batch_cap = False
@@ -1945,7 +2072,10 @@ def run_agent(args: argparse.Namespace) -> int:
 
             if not hit_batch_cap:
                 st.backfill_complete = True
-                checkpoint.mark_pack_completed(pid)
+                if not cached_updates:
+                    checkpoint.mark_pack_published(pid, entry["sha256_checksum"], st.old_version)
+                else:
+                    checkpoint.mark_pack_completed(pid)
         else:
             # Weekly incremental audit batch
             batch = pick_audit_batch(questions, args.audit_batch_size)
@@ -2123,10 +2253,10 @@ def run_agent(args: argparse.Namespace) -> int:
         deploy_to_cloudflare_worker(cf_account_id, cf_api_token, worker_script_name, catalog, gz_by_id)
         print("  -> Upserting approved=true manifests in Supabase...")
         upsert_supabase_manifests(supabase_url, supabase_service_key, changed_entries, approved=True)
-        # Clear completed pack checkpoints now that live SHA-256 has moved to the new version
+        # Record newly published SHA-256 and mark completed so future nightly runs never re-audit this pack
         if checkpoint is not None:
             for ce in changed_entries:
-                checkpoint.clear_pack(ce["pack_id"])
+                checkpoint.mark_pack_published(ce["pack_id"], ce["sha256_checksum"], int(ce["version"]))
     else:
         print("  -> Safety Gate blocked auto-publish. Staging in Supabase with approved=false...")
         if supabase_url and supabase_service_key:

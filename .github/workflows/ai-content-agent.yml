@@ -2,29 +2,29 @@ name: AI Rajasthan GK Content Agent
 
 on:
   schedule:
-    # Runs every Sunday at 10:00 PM IST (16:30 UTC)
-    - cron: '30 16 * * 0'
+    # Runs daily at 12:00 AM IST (18:30 UTC) with quota-safe 200 Qs/night resumable backfill
+    - cron: '30 18 * * *'
   workflow_dispatch:
     inputs:
       study_papers:
         description: 'Phase 1: Study last-6-months RPSC/RSSB papers & refresh agent/pattern_profile.json'
         required: false
-        default: true
-        type: boolean
-      backfill_all:
-        description: 'Phase 2: Run full resumable backfill audit across 100% of MCQs in target/all packs'
-        required: false
         default: false
         type: boolean
+      backfill_all:
+        description: 'Phase 2: Run resumable backfill audit across pending MCQs only (never re-audits completed packs)'
+        required: false
+        default: true
+        type: boolean
       backfill_batch_size:
-        description: 'Questions per Gemini batch in backfill_all mode (50-100 recommended)'
+        description: 'Questions per Gemini batch in backfill_all mode (50 recommended)'
         required: false
         default: '50'
         type: string
       max_batches_per_run:
-        description: 'Optional cap on Gemini batches per backfill run (0 = unlimited; resumes via checkpoint cache)'
+        description: 'Cap on Gemini batches per backfill run (4 = max 200 Qs/night; 0 = unlimited)'
         required: false
-        default: '0'
+        default: '4'
         type: string
       auto_publish:
         description: 'Auto-publish validated packs to Cloudflare Edge & Supabase (false = stage approved=false)'
@@ -37,17 +37,17 @@ on:
         default: false
         type: boolean
       target_packs:
-        description: 'Pack IDs (comma-separated), "all", or blank (all 9 in backfill_all; 2-pack weekly rotation otherwise)'
+        description: 'Pack IDs (comma-separated), "all", or blank (processes only pending packs automatically)'
         required: false
         default: ''
         type: string
       audit_batch_size:
-        description: 'Questions to audit & upgrade per pack (weekly mode only)'
+        description: 'Questions to audit & upgrade per pack (weekly incremental mode only)'
         required: false
         default: '20'
         type: string
       new_questions_per_pack:
-        description: 'New bilingual MCQs to generate per pack (weekly mode only)'
+        description: 'New bilingual MCQs to generate per pack (weekly incremental mode only)'
         required: false
         default: '5'
         type: string
@@ -79,7 +79,7 @@ jobs:
         run: python3 -m unittest discover -s scripts -p "test_*.py" -v
 
       - name: Restore backfill checkpoint cache
-        if: github.event_name == 'workflow_dispatch' && inputs.backfill_all
+        if: github.event_name == 'schedule' || inputs.backfill_all
         uses: actions/cache/restore@v4
         with:
           path: agent/work/backfill_checkpoint.json
@@ -99,20 +99,26 @@ jobs:
           AUTO_PUBLISH: ${{ github.event_name != 'workflow_dispatch' || inputs.auto_publish }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          IS_SCHEDULE="${{ github.event_name == 'schedule' }}"
+          USE_BACKFILL="${{ github.event_name == 'schedule' || inputs.backfill_all }}"
+          USE_STUDY_PAPERS="${{ github.event_name == 'workflow_dispatch' && inputs.study_papers }}"
+
           ARGS=(
             "--audit-batch-size" "${{ github.event_name == 'workflow_dispatch' && inputs.audit_batch_size || '20' }}"
             "--new-questions-per-pack" "${{ github.event_name == 'workflow_dispatch' && inputs.new_questions_per_pack || '5' }}"
           )
-          if [ "${{ github.event_name == 'workflow_dispatch' && !inputs.study_papers }}" = "true" ]; then
-            ARGS+=("--no-study-papers")
-          else
+          if [ "$USE_STUDY_PAPERS" = "true" ]; then
             ARGS+=("--study-papers")
+          else
+            ARGS+=("--no-study-papers")
           fi
-          if [ "${{ github.event_name == 'workflow_dispatch' && inputs.backfill_all }}" = "true" ]; then
+          if [ "$USE_BACKFILL" = "true" ]; then
+            BATCH_SIZE="${{ github.event_name == 'workflow_dispatch' && inputs.backfill_batch_size || '50' }}"
+            MAX_BATCHES="${{ github.event_name == 'workflow_dispatch' && inputs.max_batches_per_run || '4' }}"
             ARGS+=(
               "--backfill-all"
-              "--backfill-batch-size" "${{ inputs.backfill_batch_size || '50' }}"
-              "--max-batches-per-run" "${{ inputs.max_batches_per_run || '0' }}"
+              "--backfill-batch-size" "$BATCH_SIZE"
+              "--max-batches-per-run" "$MAX_BATCHES"
             )
           fi
           if [ -n "${{ github.event_name == 'workflow_dispatch' && inputs.target_packs || '' }}" ]; then
@@ -124,7 +130,7 @@ jobs:
           python3 scripts/ai_content_agent.py "${ARGS[@]}"
 
       - name: Save backfill checkpoint cache
-        if: always() && github.event_name == 'workflow_dispatch' && inputs.backfill_all && hashFiles('agent/work/backfill_checkpoint.json') != ''
+        if: always() && (github.event_name == 'schedule' || inputs.backfill_all) && hashFiles('agent/work/backfill_checkpoint.json') != ''
         uses: actions/cache/save@v4
         with:
           path: agent/work/backfill_checkpoint.json

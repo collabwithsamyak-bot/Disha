@@ -553,6 +553,64 @@ class TestAiContentAgent(unittest.TestCase):
         )
         self.assertEqual(stats.flagged_anomalies, 1)
 
+    def test_zero_reaudit_baseline_and_mark_pack_published(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cp_path = root / "backfill_checkpoint.json"
+            baseline = Path(__file__).resolve().parent.parent / "agent" / "backfill_baseline.json"
+            self.assertTrue(baseline.exists(), "agent/backfill_baseline.json must exist")
+            bl_data = json.loads(baseline.read_text(encoding="utf-8"))
+            completed = bl_data["completed_packs"]
+
+            # Cold cache must immediately skip all 7 completed packs
+            store = agent.BackfillCheckpointStore(cp_path, baseline_path=baseline)
+            for pid, info in completed.items():
+                self.assertTrue(
+                    store.is_pack_completed(pid, info["sha256_checksum"]),
+                    f"Completed pack {pid} must be skipped on cold cache",
+                )
+            # Pending packs (raj-bhugol-v1, raj-kala-sanskriti-v1) are NOT skipped
+            self.assertFalse(store.is_pack_completed("raj-bhugol-v1", "some-live-sha"))
+            self.assertFalse(store.is_pack_completed("raj-kala-sanskriti-v1", "some-live-sha"))
+
+            # Publishing a pack marks its new SHA-256 as completed permanently across reloads
+            store.mark_pack_published("raj-bhugol-v1", "new-published-sha-999", 4)
+            reloaded = agent.BackfillCheckpointStore(cp_path, baseline_path=baseline)
+            self.assertTrue(reloaded.is_pack_completed("raj-bhugol-v1", "new-published-sha-999"))
+            self.assertFalse(reloaded.is_pack_completed("raj-bhugol-v1", "older-sha"))
+
+    def test_is_question_already_audited_and_canonical_chapter_preserved(self) -> None:
+        clean_q = {
+            "id": "q-bhugol-0001",
+            "examId": "rpsc-ras",
+            "subjectId": "raj-geography",
+            "chapterId": "ch-bhugol-01",
+            "topic": "1. राजस्थान : नये संभाग-जिले · New Divisions & Districts",
+            "stemEn": "How many administrative divisions and districts exist in Rajasthan after the Dec 2024 notification?",
+            "stemHi": "दिसंबर 2024 की अधिसूचना के बाद राजस्थान में कितने संभाग और जिले हैं?",
+            "optionsEn": ["7 divisions, 41 districts", "10 divisions, 50 districts", "7 divisions, 33 districts", "8 divisions, 41 districts"],
+            "optionsHi": ["7 संभाग, 41 जिले", "10 संभाग, 50 जिले", "7 संभाग, 33 जिले", "8 संभाग, 41 जिले"],
+            "correctIndex": 0,
+            "explanationEn": "Following the December 29, 2024 notification, Rajasthan has 7 administrative divisions and 41 districts.",
+            "explanationHi": "29 दिसंबर 2024 की अधिसूचना के अनुसार राजस्थान में 7 संभाग और 41 जिले हैं।",
+            "difficulty": "EASY",
+        }
+        self.assertTrue(agent.is_question_already_audited(clean_q))
+
+        norm, err = agent.validate_and_normalize_question(
+            clean_q, "raj-bhugol-v1", "rpsc-ras", "raj-geography", "ch-bhugol-01", clean_q["topic"]
+        )
+        self.assertIsNone(err)
+        self.assertEqual(norm["chapterId"], "ch-bhugol-01")
+
+        # Raw untranslated Hindi-in-stemEn question must NOT be skipped
+        raw_q = dict(clean_q, stemEn=clean_q["stemHi"], explanationEn="उपर्युक्त प्रश्न की व्याख्या देखें।")
+        self.assertFalse(agent.is_question_already_audited(raw_q))
+
+        # Question containing banned option must NOT be skipped
+        banned_q = dict(clean_q, optionsHi=["7 संभाग, 41 जिले", "10 संभाग, 50 जिले", "7 संभाग, 33 जिले", "उपर्युक्त सभी"])
+        self.assertFalse(agent.is_question_already_audited(banned_q))
+
 
 if __name__ == "__main__":
     unittest.main()

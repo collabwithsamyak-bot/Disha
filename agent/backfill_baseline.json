@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "description": "Metadata-only ledger of packs that are 100% audited and published live. Used by ai_content_agent.py so nightly GitHub Actions runs skip completed packs even on a cold cache.",
+  "completed_packs": {
+    "core-rajasthan-v1": {
+      "version": 1,
+      "question_count": 18,
+      "sha256_checksum": "3407b5066c8608e65d721f0c611afc4bc1646ba1adf0372b65fa70fb4d4aff6d"
+    },
+    "rpsc-ras-history-pack-v1": {
+      "version": 1,
+      "question_count": 4,
+      "sha256_checksum": "afac8309ec0fd483e26187c80fe4c9a70ad4703364e9c999dd66bcd913768309"
+    },
+    "rssb-cet-patwar-pack-v1": {
+      "version": 1,
+      "question_count": 3,
+      "sha256_checksum": "671d046836198f79b5b421188c1b392922ac29e03870c5ccc710d904bb16bc25"
+    },
+    "raj-samanya-gyan-v1": {
+      "version": 3,
+      "question_count": 374,
+      "sha256_checksum": "27a62a36075f93437154f5d3890dc7f3ae26f61bbe3ca5e9755da83c6a0c776e"
+    },
+    "raj-rajvyavastha-v1": {
+      "version": 3,
+      "question_count": 731,
+      "sha256_checksum": "4dd31297b1d6f6f1c3c8b4ae23f25691aafe00f994c7bae308df90cafa71b097"
+    },
+    "raj-arthvyavastha-v1": {
+      "version": 3,
+      "question_count": 799,
+      "sha256_checksum": "a34848dc0777bc49a08b7745bf0c65c3f90328bb06b9774c9a0f03e16fa11d6d"
+    },
+    "raj-itihas-v1": {
+      "version": 4,
+      "question_count": 1327,
+      "sha256_checksum": "ad41d8c1e07968f84de2f73409eebbf3129f987566b1cb1d66040b0d785b60da"
+    }
+  }
+}
